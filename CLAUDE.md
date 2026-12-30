@@ -9,7 +9,8 @@ A private website so composer Timon Kuru can see his work presented and how fans
 - Show only what is in the files. Where more pieces would go, keep a small "More pieces coming" line.
 
 ## Rules that never bend
-- PRIVATE. Password gate (`proxy.ts`, `SITE_PASSWORD`) on every page AND every asset (video, audio, note data). noindex, no sitemap, no social preview, no analytics. Any repo stays private.
+- PRIVATE. Password gate (`proxy.ts`, `SITE_PASSWORD`) on every page AND every asset (video, audio, note data). noindex, no sitemap, no social preview, no analytics.
+- The GitHub repo is public by Noah's choice (Dec 2026). Never commit passwords or other secrets to it.
 - No downloads: no MIDI, sheet music or audio download links.
 - The song is Timon's. All rights stay with him. Show "Composed by Timon Kuru".
 - The piece is his unofficial Harry Potter-inspired theme. Show on the page: "Unofficial musical concept inspired by the upcoming Harry Potter series. Not part of the official soundtrack." No Warner or Harry Potter logos, fonts, crests, characters, art or quotes.

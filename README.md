@@ -1,6 +1,6 @@
 # Timon Kuru private site
 
-Private. Every page and file is behind a password. Keep this repository private.
+Every page and file on the site is behind a password. All music © Timon Kuru.
 
 ## Run
 
