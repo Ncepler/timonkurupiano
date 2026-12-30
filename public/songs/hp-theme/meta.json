@@ -1,0 +1,47 @@
+{
+  "title": "Harry Potter-inspired theme",
+  "composer": "Timon Kuru",
+  "line": "Unofficial musical concept inspired by the upcoming Harry Potter series. Not part of the official soundtrack.",
+  "order": 1,
+  "lesson": {
+    "tempo": {
+      "bpm": 91,
+      "beatsPerBar": 3,
+      "downbeat": 0.07,
+      "bars": [
+        0.07,
+        2.05,
+        3.97,
+        5.89,
+        7.91,
+        9.86,
+        11.87,
+        13.84,
+        16.16,
+        18.1,
+        20.03,
+        21.95,
+        23.93,
+        25.8,
+        27.86,
+        29.98,
+        32.54
+      ]
+    },
+    "add": [
+      [
+        93,
+        9.3,
+        0.45,
+        65
+      ],
+      [
+        83,
+        11.85,
+        0.53,
+        62
+      ]
+    ],
+    "splitAt": 76
+  }
+}

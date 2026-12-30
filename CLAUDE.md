@@ -1,9 +1,15 @@
-# Timon Kuru private demo
+# Timon Kuru private site
 
-A private, one-song website demo so composer Timon Kuru can see how fans could learn his music. Built by Noah.
+A private website so composer Timon Kuru can see his work presented and how fans could learn his music. Built by Noah.
+
+## Two pages
+- `/` is a portfolio for Timon's work: a big hero with his name, then his pieces, each with his video and a "Learn this piece" button.
+- `/learn/[song]` holds everything about learning, with a simple way back to `/`.
+- A piece is a folder in `public/songs/<slug>/` (`meta.json`, `song.json`, `audio.m4a`, `video.mp4`, `poster.jpg`). Adding one is data only.
+- Show only what is in the files. Where more pieces would go, keep a small "More pieces coming" line.
 
 ## Rules that never bend
-- PRIVATE. Password gate on every page AND every asset (audio, note data). noindex, no sitemap, no social preview, no analytics. Any repo stays private.
+- PRIVATE. Password gate (`proxy.ts`, `SITE_PASSWORD`) on every page AND every asset (video, audio, note data). noindex, no sitemap, no social preview, no analytics. Any repo stays private.
 - No downloads: no MIDI, sheet music or audio download links.
 - The song is Timon's. All rights stay with him. Show "Composed by Timon Kuru".
 - The piece is his unofficial Harry Potter-inspired theme. Show on the page: "Unofficial musical concept inspired by the upcoming Harry Potter series. Not part of the official soundtrack." No Warner or Harry Potter logos, fonts, crests, characters, art or quotes.
@@ -15,12 +21,13 @@ A private, one-song website demo so composer Timon Kuru can see how fans could l
 Next.js (App Router), TypeScript, Tailwind, Vercel. No database, no accounts. Progress in localStorage (wrapped in try/catch).
 
 ## Teaching logic
-Read "piano teaching logic.md" before touching practice features. Its "Our version" section is the spec.
+Read "docs/piano teaching logic.md" before touching practice features. Its "Our version" section is the spec.
 
 ## Source material
 - Video, audio and transcribed notes: ~/Documents/piano-overlays/timon/ (also look in input/ and output/approved/). Treat that folder as read-only; copy what you need.
+- `npm run build-song -- <slug> <notes.mid|json>` splits hands and cuts chunks. `/edit` (dev server only) fixes them by hand.
 - Older practice code to reuse if it helps: Noah's Piano Coach app (public/highway.js, public/learnself.js, public/video2midi.js). Search ~/Documents.
-- Song format: {title, tempo, notes:[[note,start,dur,vel]], pedal:[{start,dur}]}
+- Song format: {title, tempo, notes:[[note,start,dur,vel]], pedal:[{start,dur}], hands, chunks}
 
 ## Design
 - Warm, dark, candlelit, like the video Timon liked. Calm and editorial. No generic SaaS cards, purple gradients, glassmorphism everywhere or emoji.
