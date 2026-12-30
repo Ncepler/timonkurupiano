@@ -1,0 +1,33 @@
+# Timon Kuru private demo
+
+A private, one-song website demo so composer Timon Kuru can see how fans could learn his music. Built by Noah.
+
+## Rules that never bend
+- PRIVATE. Password gate on every page AND every asset (audio, note data). noindex, no sitemap, no social preview, no analytics. Any repo stays private.
+- No downloads: no MIDI, sheet music or audio download links.
+- The song is Timon's. All rights stay with him. Show "Composed by Timon Kuru".
+- The piece is his unofficial Harry Potter-inspired theme. Show on the page: "Unofficial musical concept inspired by the upcoming Harry Potter series. Not part of the official soundtrack." No Warner or Harry Potter logos, fonts, crests, characters, art or quotes.
+- Timon is the headline. Noah appears at most as a small footer line.
+- Don't invent facts, bio, quotes, stats or songs for Timon.
+- If this goes further it uses only his original compositions, so the song is data: adding one must not need code changes.
+
+## Stack
+Next.js (App Router), TypeScript, Tailwind, Vercel. No database, no accounts. Progress in localStorage (wrapped in try/catch).
+
+## Teaching logic
+Read "piano teaching logic.md" before touching practice features. Its "Our version" section is the spec.
+
+## Source material
+- Video, audio and transcribed notes: ~/Documents/piano-overlays/timon/ (also look in input/ and output/approved/). Treat that folder as read-only; copy what you need.
+- Older practice code to reuse if it helps: Noah's Piano Coach app (public/highway.js, public/learnself.js, public/video2midi.js). Search ~/Documents.
+- Song format: {title, tempo, notes:[[note,start,dur,vel]], pedal:[{start,dur}]}
+
+## Design
+- Warm, dark, candlelit, like the video Timon liked. Calm and editorial. No generic SaaS cards, purple gradients, glassmorphism everywhere or emoji.
+- Skills: mengto (no-ai-design-slop, audit-ai-design-slop, ambient-section-particles), kopp-design, emil-kowalski-master (animate, mobile-native, review-animations). If a skill isn't available, say so once and carry on.
+- Kopp: copy code from the skill's assets, don't rebuild it. One preloader (curtain lift), at most one section effect.
+- Motion: decoration only on first load and big transitions. Practice controls (play, loop, hand, speed) respond instantly. Respect reduced motion.
+- Phone first. Keyboard must be usable in landscape on an iPhone.
+
+## Working style
+Run straight through. No progress reports, no check-ins between steps. Come back only when done or truly blocked. Test in a real browser before saying something works.
