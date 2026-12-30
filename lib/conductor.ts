@@ -15,11 +15,12 @@ export type Settings = {
   mode: Mode;
   /** Percent of the composer's tempo. */
   tempo: number;
-  loop: boolean;
   hand: HandPick;
   /** Play the practised hand as well, as a guide. */
   guide: boolean;
   echo: boolean;
+  /** The microphone is listening, so the app keeps its own notes to itself. */
+  quiet: boolean;
 };
 
 const SOFT = 0.32;
@@ -46,6 +47,8 @@ export class Conductor {
   private scheduled = 0;
   private release = new Map<number, () => void>();
   private again: ReturnType<typeof setTimeout> | null = null;
+  /** Told when a tapped key is about to sound, so a microphone can ignore it. */
+  onEcho?: () => void;
 
   constructor(
     readonly song: Song,
@@ -160,7 +163,7 @@ export class Conductor {
 
   /** The hand you are not playing, between two song times (wait mode). */
   private accompany(from: number, to: number) {
-    if (this.s.hand === "both") return;
+    if (this.s.hand === "both" || this.s.quiet) return;
     const now = this.piano.ctx.currentTime;
     this.song.notes.forEach(([p, t, , v], i) => {
       if (this.song.hands[i] === this.s.hand || t < from - 0.02 || t >= Math.min(to - 0.02, this.s.unit.end)) return;
@@ -173,7 +176,7 @@ export class Conductor {
     this.song.notes.forEach(([p, t, , v], i) => {
       if (t < this.scheduled || t >= until || t < this.s.unit.start) return;
       const mine = this.listening || this.s.hand === "both" || this.song.hands[i] === this.s.hand;
-      const level = this.listening ? 1 : !mine ? SOFT : this.s.guide ? 0.7 : 0;
+      const level = this.listening ? 1 : this.s.quiet ? 0 : !mine ? SOFT : this.s.guide ? 0.7 : 0;
       if (level) this.piano.play(p, this.anchor.ctx + (t - this.anchor.song) / this.rate, this.sustain(i) / this.rate, v, level);
     });
     this.scheduled = Math.max(this.scheduled, until);
@@ -229,9 +232,18 @@ export class Conductor {
     return null;
   }
 
+  /** The notes a listener should be waiting to hear right now. */
+  expected(stamp = performance.now()): number[] {
+    if (this.status !== "playing" || this.listening) return [];
+    if (this.waiting) return (this.steps[this.cursor]?.notes ?? []).map((i) => this.song.notes[i][0]).filter((p) => !this.got.has(p));
+    const at = this.songTimeAt(stamp);
+    return (this.run?.expected ?? []).filter((e) => !e.hit && Math.abs(e.t - at) < 0.4 * this.rate).map((e) => e.pitch);
+  }
+
   press(pitch: number, stamp = performance.now(), echo = this.s.echo, velocity = 90) {
     this.down.add(pitch);
     if (echo) {
+      this.onEcho?.();
       void this.piano.ctx.resume();
       this.release.get(pitch)?.();
       this.release.set(pitch, this.piano.play(pitch, 0, undefined, velocity));
@@ -319,16 +331,6 @@ export class Conductor {
     this.result = { ...score, stage: this.s.stage, mode: this.s.mode, selfReported };
     this.finished(this.result);
     this.emit();
-  }
-
-  /** Called after progress is applied: keep looping unless the stage moved on. */
-  repeat(advanced: boolean) {
-    if (advanced || !this.s.loop || this.result?.selfReported) return;
-    const trouble = this.mini ? null : this.trouble();
-    this.again = setTimeout(() => {
-      if (trouble) this.mini = trouble;
-      void this.play();
-    }, this.listening ? 500 : 1400);
   }
 
   /** Which notes a learner is looking at: practised hand bright, the other faint. */

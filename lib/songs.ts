@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import type { SongMeta } from "./types";
+import type { Song, SongMeta } from "./types";
 
 /* A piece is a folder in public/songs/<slug>/. Adding one needs no code:
    meta.json, then any of song.json, audio.m4a, video.mp4, poster.jpg. */
@@ -31,4 +31,10 @@ export function readSong(slug: string): SongMeta | null {
     poster: file("poster.jpg"),
     hasLesson: !!file("song.json"),
   };
+}
+
+/** The notes of a piece, for drawing it on the front page. */
+export function songData(slug: string): Song | null {
+  if (!readSong(slug)?.hasLesson) return null;
+  return JSON.parse(readFileSync(path.join(root(), slug, "song.json"), "utf8"));
 }

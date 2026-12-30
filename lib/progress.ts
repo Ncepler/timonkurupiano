@@ -47,6 +47,10 @@ export function stagesFor(song: Song, unit: Unit): Stage[] {
 
 export const freshState = (stage: Stage = "listen"): UnitState => ({ stage, mode: "wait", tempo: START_TEMPO, streak: 0, fails: 0, mastered: false, done: [] });
 
+/** Move on without passing: "Skip this step". */
+export const skipStep = (s: UnitState, stages: Stage[]): UnitState =>
+  s.stage === "together" && s.mode === "wait" ? { ...s, mode: "timed", streak: 0, fails: 0 } : nextStage(s, stages);
+
 function nextStage(state: UnitState, stages: Stage[]): UnitState {
   const i = stages.indexOf(state.stage);
   const done = [...new Set([...state.done, state.stage])];

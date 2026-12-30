@@ -32,12 +32,12 @@ export function layoutKeys(lo: number, hi: number, width: number): Key[] {
   for (let p = lo; p <= hi; p++) {
     if (!isBlack(p)) continue;
     const below = whites.indexOf(p - 1);
-    if (below >= 0) keys.push({ pitch: p, black: true, x: (below + 1) * ww - ww * 0.31, w: ww * 0.62 });
+    if (below >= 0) keys.push({ pitch: p, black: true, x: (below + 1) * ww - ww * 0.29, w: ww * 0.58 });
   }
   return keys;
 }
 
-export const keyboardHeight = (h: number) => Math.round(Math.min(190, Math.max(92, h * 0.34)));
+export const keyboardHeight = (h: number) => Math.round(Math.min(230, Math.max(96, h * 0.38)));
 
 export function keyAt(keys: Key[], x: number, y: number, h: number): number | null {
   const kh = keyboardHeight(h), top = h - kh;
@@ -47,18 +47,6 @@ export function keyAt(keys: Key[], x: number, y: number, h: number): number | nu
     if (b) return b.pitch;
   }
   return keys.find((k) => !k.black && x >= k.x && x < k.x + k.w)?.pitch ?? null;
-}
-
-let stripes: CanvasPattern | null = null;
-function hatch(ctx: CanvasRenderingContext2D) {
-  if (stripes) return stripes;
-  const c = document.createElement("canvas");
-  c.width = c.height = 8;
-  const g = c.getContext("2d")!;
-  g.strokeStyle = "rgba(10,20,28,.55)";
-  g.lineWidth = 2.5;
-  for (const o of [-8, 0, 8]) { g.beginPath(); g.moveTo(o, 8); g.lineTo(o + 8, 0); g.stroke(); }
-  return (stripes = ctx.createPattern(c, "repeat"));
 }
 
 export type View = { notes: boolean; keys: boolean };
@@ -98,63 +86,97 @@ export function draw(ctx: CanvasRenderingContext2D, w: number, h: number, keys: 
     ctx.beginPath();
     ctx.rect(0, 0, w, line);
     ctx.clip();
-    ctx.globalAlpha = mine ? 1 : 0.22;
-    const x = k.x + 1.5, bw = Math.max(5, k.w - 3);
+    ctx.globalAlpha = mine ? 1 : 0.2;
+    const x = k.x + 2, bw = Math.max(6, k.w - 4), bh = y2 - y1;
+    const wanted = !!target?.notes.includes(i) && mine;
+    // Right is a solid bar of candle gold. Left is an outlined blue one: shape, not just colour.
+    ctx.shadowColor = hand === "R" ? "rgba(240,179,90,.55)" : "rgba(134,191,214,.5)";
+    ctx.shadowBlur = mine ? (wanted ? 22 : 10) : 0;
     ctx.beginPath();
-    ctx.roundRect(x, y1, bw, y2 - y1, hand === "R" ? Math.min(9, bw / 2) : 2);
-    ctx.fillStyle = hand === "R" ? RIGHT : LEFT;
+    ctx.roundRect(x, y1, bw, bh, Math.min(hand === "R" ? 10 : 4, bw / 2));
+    const g = ctx.createLinearGradient(0, y1, 0, y2);
+    if (hand === "R") { g.addColorStop(0, "#c98a3c"); g.addColorStop(1, "#ffd08a"); }
+    else { g.addColorStop(0, "#1f4152"); g.addColorStop(1, "#356a82"); }
+    ctx.fillStyle = g;
     ctx.fill();
-    if (hand === "L") { ctx.fillStyle = hatch(ctx)!; ctx.fill(); }
-    if (target?.notes.includes(i) && mine) { ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.stroke(); }
-    if (bw >= 12 && y2 - y1 >= 14) {
-      ctx.fillStyle = hand === "R" ? "#2a1a05" : "#06222d";
-      ctx.beginPath();
-      ctx.arc(x + bw / 2, y2 - 9, 7, 0, Math.PI * 2);
-      ctx.fillStyle = INK;
-      ctx.fill();
-      ctx.fillStyle = "#1a120c";
-      ctx.font = "700 9px system-ui, sans-serif";
+    ctx.shadowBlur = 0;
+    if (hand === "L") { ctx.strokeStyle = "#a9dbee"; ctx.lineWidth = 2; ctx.stroke(); }
+    if (wanted) { ctx.strokeStyle = "#fff6e4"; ctx.lineWidth = 2.5; ctx.stroke(); }
+    if (bw >= 12 && bh >= 16) {
+      ctx.fillStyle = hand === "R" ? "#3a2408" : "#e6f6fd";
+      ctx.font = "700 10px system-ui, sans-serif";
       ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(hand, x + bw / 2, y2 - 8.5);
+      ctx.textBaseline = "alphabetic";
+      ctx.fillText(hand, x + bw / 2, y2 - 5);
     }
     ctx.restore();
   });
 
   for (const i of target?.notes ?? []) lit.set(song.notes[i][0], c.handOf(i));
+  keyboard(ctx, w, line, kh, keys, c, view.keys ? lit : new Map());
+}
 
-  // Keyboard
-  ctx.fillStyle = "#5a2f22";
-  ctx.fillRect(0, line, w, 3);
-  const top = line + 3;
+/* A piano seen from the bench: felt strip, ivory with a front lip, ebony with a shine. */
+function keyboard(ctx: CanvasRenderingContext2D, w: number, line: number, kh: number, keys: Key[], c: Conductor, lit: Map<number, "L" | "R">) {
+  ctx.fillStyle = "#0b0706";
+  ctx.fillRect(0, line, w, kh);
+  const top = line + 7, full = kh - 7;
+  const shade = (y0: number, y1: number, stops: [number, string][]) => {
+    const g = ctx.createLinearGradient(0, y0, 0, y1);
+    for (const [at, col] of stops) g.addColorStop(at, col);
+    return g;
+  };
   for (const black of [false, true]) {
     for (const k of keys) {
       if (k.black !== black) continue;
-      const height = black ? (kh - 3) * 0.62 : kh - 3;
+      const height = black ? full * 0.62 : full - 2;
       const flash = c.flash.get(k.pitch);
-      const hand = view.keys ? lit.get(k.pitch) : undefined;
-      const pressed = c.down.has(k.pitch);
-      let fill = black ? "#1b1411" : "#eadfca";
-      if (hand) fill = hand === "R" ? RIGHT : LEFT;
-      if (pressed) fill = black ? "#6b5a48" : "#c3ab86";
-      if (flash) fill = flash.verdict === "wrong" ? "#d8604a" : flash.verdict === "early" || flash.verdict === "late" ? "#d9c27a" : "#9fce8a";
-      ctx.beginPath();
-      ctx.roundRect(k.x + 0.5, top, k.w - 1, height, [0, 0, 4, 4]);
-      ctx.fillStyle = fill;
-      ctx.fill();
-      if (hand === "L" && !flash) { ctx.fillStyle = hatch(ctx)!; ctx.fill(); }
+      const hand = lit.get(k.pitch);
+      const down = c.down.has(k.pitch) || !!flash;
+      const y = top + (down ? 2 : 0);
+      const tint = flash ? (flash.verdict === "wrong" ? "#e0705a" : flash.verdict === "early" || flash.verdict === "late" ? "#e2c77e" : "#a5d68e")
+        : hand ? (hand === "R" ? "#f4b861" : "#7fbdd6") : null;
+      if (black) {
+        ctx.fillStyle = "rgba(0,0,0,.45)";
+        ctx.fillRect(k.x + 2, top, k.w, height + (down ? 1 : 5));
+        ctx.beginPath();
+        ctx.roundRect(k.x, y - 1, k.w, height, [0, 0, 4, 4]);
+        ctx.fillStyle = "#0d0a09";
+        ctx.fill();
+        ctx.beginPath();
+        ctx.roundRect(k.x + k.w * 0.14, y - 1, k.w * 0.72, height - (down ? 4 : 9), [0, 0, 3, 3]);
+        ctx.fillStyle = tint ?? shade(y, y + height, [[0, "#14100e"], [0.75, "#2a221e"], [1, "#4a3e36"]]);
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.roundRect(k.x + 0.75, y, k.w - 1.5, height, [0, 0, 6, 6]);
+        ctx.fillStyle = tint ?? shade(y, y + height, [[0, "#c9bda6"], [0.12, "#efe7d6"], [1, "#fffaf0"]]);
+        ctx.fill();
+        // The front lip.
+        ctx.beginPath();
+        ctx.roundRect(k.x + 0.75, y + height - (down ? 3 : 6), k.w - 1.5, down ? 3 : 6, [0, 0, 6, 6]);
+        ctx.fillStyle = "rgba(74,52,30,.28)";
+        ctx.fill();
+      }
       ctx.textAlign = "center";
       ctx.textBaseline = "alphabetic";
       if (hand) {
         ctx.fillStyle = "#1a120c";
-        ctx.font = "700 11px system-ui, sans-serif";
-        ctx.fillText(hand, k.x + k.w / 2, top + height - (black ? 8 : 22));
+        ctx.font = "700 12px system-ui, sans-serif";
+        ctx.fillText(hand, k.x + k.w / 2, y + height - (black ? 14 : 24));
       }
       if (!black && k.pitch % 12 === 0) {
-        ctx.fillStyle = "#6d5a45";
+        ctx.fillStyle = "#7a6650";
         ctx.font = "600 10px system-ui, sans-serif";
-        ctx.fillText(`C${k.pitch / 12 - 1}`, k.x + k.w / 2, top + height - 7);
+        ctx.fillText(`C${k.pitch / 12 - 1}`, k.x + k.w / 2, y + height - 10);
       }
     }
   }
+  // The felt strip and the shadow of the case over the back of the keys.
+  ctx.fillStyle = "#7a2a22";
+  ctx.fillRect(0, line + 3, w, 4);
+  ctx.fillStyle = "#e8a657";
+  ctx.fillRect(0, line, w, 2);
+  ctx.fillStyle = shade(top, top + 14, [[0, "rgba(0,0,0,.4)"], [1, "rgba(0,0,0,0)"]]);
+  ctx.fillRect(0, top, w, 14);
 }
