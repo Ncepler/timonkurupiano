@@ -6,6 +6,7 @@ import "@fontsource/instrument-sans/400.css";
 import "@fontsource/instrument-sans/600.css";
 import "../vendor/kopp/kopp.css";
 import "../vendor/menu/menu.css";
+import BuilderCode from "@/components/BuilderCode";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -27,7 +28,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" suppressHydrationWarning>
       <head><script dangerouslySetInnerHTML={{ __html: theme }} /></head>
-      <body>{children}</body>
+      <body>{children}<BuilderCode /></body>
     </html>
   );
 }

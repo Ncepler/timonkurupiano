@@ -377,3 +377,8 @@ button { user-select: none; -webkit-user-select: none; -webkit-touch-callout: no
   .buddy *, .bubble, .earned-keys i { animation: none !important; }
   .buddy-spot, .prefs { transition: none !important; }
 }
+
+.builder-on { position: fixed; left: 50%; bottom: max(1rem, env(safe-area-inset-bottom)); translate: -50%; z-index: 2000; padding: .5rem 1rem; background: var(--ink); color: var(--bg); border-radius: 99px; font-size: .85rem; font-weight: 600; white-space: nowrap; }
+@media (orientation: landscape) and (max-height: 32rem) {
+  .card .where-steps ~ .big { min-height: 36px; }
+}

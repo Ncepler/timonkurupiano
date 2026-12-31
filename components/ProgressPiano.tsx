@@ -7,7 +7,7 @@ const KEYS = 24;
 
 /* The little break between steps: the keys you have earned light up one after
    another and the buddy hops along to where you have got to. */
-export default function ProgressPiano({ from, to }: { from: number; to: number }) {
+export default function ProgressPiano({ from, to, buddy }: { from: number; to: number; buddy: boolean }) {
   const [shown, setShown] = useState(from);
   useEffect(() => {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return setShown(to);
@@ -27,7 +27,7 @@ export default function ProgressPiano({ from, to }: { from: number; to: number }
       <p className="earned-pct" aria-hidden="true">{Math.round(shown)}<span>%</span></p>
       <div className="earned-keys" aria-hidden="true">
         {Array.from({ length: KEYS }, (_, i) => <i key={i} data-on={i < lit || undefined} />)}
-        <span className="earned-buddy" style={{ left: `${(Math.max(0.5, lit - 0.5) / KEYS) * 100}%` }}><Buddy mood="cheer" /></span>
+        {buddy && <span className="earned-buddy" style={{ left: `${(Math.max(0.5, lit - 0.5) / KEYS) * 100}%` }}><Buddy mood="cheer" /></span>}
       </div>
       <p className="earned-note">of the way there</p>
     </div>

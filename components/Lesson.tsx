@@ -12,7 +12,7 @@ import {
 } from "@/lib/progress";
 import type { Song, SongMeta } from "@/lib/types";
 import { howToFind, octaveOf } from "@/lib/find";
-import { BUILDER_CODE, prefs as readPrefs, setPrefs, usePrefs, type Input } from "@/lib/settings";
+import { prefs as readPrefs, setPrefs, usePrefs, type Input } from "@/lib/settings";
 import Board, { ZOOM_MS } from "./Board";
 import Buddy, { type Mood } from "./Buddy";
 import { noteName } from "./draw";
@@ -97,7 +97,6 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
   const resumeAt = useRef(0);
   const buddy = useRef<HTMLDivElement>(null);
   const [cheer, setCheer] = useState<{ mood: Mood; say: string } | null>(null);
-  const [codeTry, setCodeTry] = useState("");
   const findWas = useRef(false);
   const whole = useMemo<Unit>(() => ({ id: "whole", name: "Whole piece", start: song.chunks[0].start, end: song.chunks[song.chunks.length - 1].end, kind: "full", chunks: [] }), [song]);
 
@@ -258,14 +257,8 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
     if (!conductor) return;
     const map = "awsedftgyhujkolp;";
     const held = new Map<string, number>();
-    let digits = "";
     const down = (e: KeyboardEvent) => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement) return;
-      if (/^\d$/.test(e.key)) {
-        digits = (digits + e.key).slice(-BUILDER_CODE.length);
-        if (digits === BUILDER_CODE) setPrefs({ builder: true });
-        return;
-      }
       if (e.key === "Escape") { setMap(false); if (conductor.finding) leaveFinder.current(); return; }
       if (e.code === "Space" && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); toggle.current(); return; }
       const i = map.indexOf(e.key.toLowerCase());
@@ -301,7 +294,6 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
   useEffect(() => { if (wrongs) react("oops", "Not that one"); }, [wrongs, react]);
   useEffect(() => { if (hits && hits % 6 === 0) react("cheer", ["Nice!", "Lovely!", "Keep going!"][(hits / 6) % 3]); }, [hits, react]);
   useEffect(() => { if (looping) react("point", "Let's go over that bit"); }, [looping, react]);
-  useEffect(() => { if (prefs.builder) react("cheer", "Builder mode on"); }, [prefs.builder, react]);
 
   const leaveFinder = useRef<() => void>(() => {});
   const toggle = useRef<() => void>(() => {});
@@ -459,12 +451,23 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
   };
   toggle.current = playPause;
 
+  /** Sound one note, waiting for it to load if it has not yet. */
+  const hear = (pitch: number) => {
+    void conductor.piano.ctx.resume();
+    void conductor.piano.load([pitch]).then(() => conductor.demo(pitch));
+  };
+  const findNote = (pitch: number) => {
+    conductor.find(pitch);
+    hear(pitch);
+  };
   const enterFinder = () => {
     const step = conductor.steps[Math.min(conductor.cursor, conductor.steps.length - 1)];
     if (!step) return;
     findWas.current = status === "playing";
+    // Any key can be tapped to compare, so fetch the whole piano.
+    void conductor.piano.load(Array.from({ length: 88 }, (_, i) => 21 + i));
     conductor.pause();
-    conductor.find(Math.max(...step.notes.map((i) => song.notes[i][0])));
+    findNote(Math.max(...step.notes.map((i) => song.notes[i][0])));
   };
   leaveFinder.current = () => {
     conductor.stopFinding();
@@ -555,10 +558,6 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
           </div>
         </div>
         <label className="pref row"><span>Note names</span><input type="checkbox" checked={prefs.names} onChange={(e) => setPrefs({ names: e.target.checked })} /></label>
-        <label className="pref">
-          <span>{prefs.builder ? "Builder mode is on" : "Have a code?"}</span>
-          <input type="text" inputMode="numeric" autoComplete="off" value={codeTry} onChange={(e) => { setCodeTry(e.target.value); if (e.target.value.trim() === BUILDER_CODE) { setPrefs({ builder: true }); setCodeTry(""); } }} />
-        </label>
         {Object.keys(progress.units).length > 0 && <button className="wide" onClick={restart}>Start over from the beginning</button>}
       </SettingsMenu>
       <header className="lesson-top">
@@ -576,7 +575,8 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
 
       <div className="stage-area">
         <Board conductor={conductor} view={view} zoom={zoom} buddy={buddy} />
-        {prefs.buddy && !opening && <div className="buddy-spot" ref={buddy}><Buddy mood={mascot.mood} say={mascot.say} /></div>}
+        {/* Never two of them: the progress piano has its own, so this one steps aside. */}
+        {prefs.buddy && !opening && <div className="buddy-spot" ref={buddy} style={{ visibility: card?.percent && !playing && !paused && !find && !octave ? "hidden" : undefined }}><Buddy mood={mascot.mood} say={mascot.say} /></div>}
         {fromMemory && playing && <p className="memory-mark" aria-hidden="true">From memory</p>}
         {conductor.wrongs > 0 && <div className="wrong-glow" key={conductor.wrongs} aria-hidden="true" />}
         {octave && (() => {
@@ -601,8 +601,9 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
               <section className="card" aria-live="polite">
                 <h2>{find.found ? "Found it!" : `Finding ${spot(find.target)}`}</h2>
                 <ol className="where-steps">{help.steps.map((t) => <li key={t}>{t}</li>)}</ol>
-                {chord.length > 1 && <div className="seg">{chord.map((p) => <button key={p} aria-pressed={p === find.target} onClick={() => conductor.find(p)}>{spot(p)}</button>)}</div>}
-                <p className="tip">{way || (hasInput ? "Play it on your piano to check." : "Tap it here to hear it.")}</p>
+                {chord.length > 1 && <div className="seg">{chord.map((p) => <button key={p} aria-pressed={p === find.target} onClick={() => findNote(p)}>{spot(p)}</button>)}</div>}
+                <p className="tip">{way || (hasInput ? "Play it on your piano to check." : "Or tap a key below to compare.")}</p>
+                <button className="big ghost" onClick={() => hear(find.target)}>Hear {spot(find.target)}</button>
                 <button className="big" onClick={() => leaveFinder.current()}>Back to the lesson</button>
               </section>
             </div>
@@ -623,7 +624,7 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
           <div className="card-wrap">
             <section className="card" data-opener={opener || undefined} data-kind={card.kind} key={`${card.title}${s.unit.id}${s.stage}`} aria-live="polite">
               <h2>{card.title}</h2>
-              {card.percent && <ProgressPiano from={card.percent.from} to={card.percent.to} />}
+              {card.percent && <ProgressPiano from={card.percent.from} to={card.percent.to} buddy={prefs.buddy} />}
               {card.text && <p>{card.text}</p>}
               {card.kind === "good" && !listening && state.streak === 1 && <p className="pips" aria-label="One of two clean runs"><i data-on /><i /></p>}
               {micNote && <p role="alert" className="warn">{micNote}</p>}

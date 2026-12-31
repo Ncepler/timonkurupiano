@@ -8,7 +8,8 @@ A private website so composer Timon Kuru can see his work presented and how fans
 - Input: MIDI, the microphone (`lib/detect.ts`, checks for the expected notes), or the on-screen keys.
 - A settings corner (`components/SettingsMenu.tsx`) holds input, keyboard view, note names, candlelight or daylight, and the note mascot (`components/Buddy.tsx`, original character).
 - Progress is saved to the exact note. A returning visitor gets "Welcome back" and continues, with a restart option. A break card shows percent done between steps.
-- Builder code (in `lib/settings.ts`) unlocks skip buttons. It is a convenience, not security.
+- Builder code (in `lib/settings.ts`) unlocks skip buttons. Noah types it on any page; there is no box for it. It is a convenience, not security.
+- Never show the mascot twice on one screen.
 - The footer credit is "Site by Vilas Studio".
 - A piece is a folder in `public/songs/<slug>/` (`meta.json`, `song.json`, `audio.m4a`, `video.mp4`, `poster.jpg`). Adding one is data only.
 - Show only what is in the files. Where more pieces would go, keep a small "More pieces coming" line.
