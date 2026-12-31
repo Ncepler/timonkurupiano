@@ -147,6 +147,9 @@ button { user-select: none; -webkit-user-select: none; -webkit-touch-callout: no
 .board { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .memory-mark { position: absolute; inset: 24% 0 auto; text-align: center; font-family: var(--serif); font-style: italic; font-size: 1.6rem; color: var(--dim); pointer-events: none; }
 
+.stuck { position: absolute; z-index: 2; top: .5rem; left: 50%; translate: -50%; display: flex; align-items: center; gap: .75rem; width: max-content; max-width: calc(100% - 1rem); padding: .35rem .4rem .35rem .9rem; background: var(--raise); border: 1px solid var(--line); border-radius: 99px; font-size: .85rem; }
+.stuck > :only-child { margin-right: .5rem; }
+.stuck button { flex: none; min-height: 36px; padding: 0 .9rem; background: var(--flame); color: #1a1008; border-radius: 99px; font-weight: 600; }
 .card-wrap { position: absolute; z-index: 2; inset: 0; display: flex; justify-content: center; align-items: flex-start; padding: .5rem .75rem; overflow-y: auto; pointer-events: none; }
 .card { pointer-events: auto; display: flex; flex-direction: column; align-items: center; gap: .75rem; width: min(26rem, 100%); padding: 1.1rem 1.25rem; text-align: center; background: var(--raise); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 24px 60px rgb(0 0 0 / .5);
   transition: opacity 260ms var(--ease-out), transform 260ms var(--ease-out); @starting-style { opacity: 0; transform: translateY(10px) scale(.97); } }

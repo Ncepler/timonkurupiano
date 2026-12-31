@@ -42,7 +42,7 @@ They hear notes. They don't judge posture, fingering, tone or phrasing. Micropho
 | Advance | 2 clean passes in a row |
 | Timing | perfect ±60 ms, ok ±150 ms |
 | Tempo | start 65%, +10% per clean pass, back one step after 2 fails |
-| Same mistake twice | mini loop around it |
+| Same mistake twice | offer a mini loop around it; after two clean goes, carry on from there |
 | After chunks 1 and 2 | play 1+2 before chunk 3 |
 | Coming back | first run has no hints; a failed chunk reopens |
 

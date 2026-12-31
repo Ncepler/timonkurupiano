@@ -38,7 +38,13 @@ export class Conductor {
   cursor = 0;
   run: TimedRun | null = null;
   countIn = 0;
-  mini: { from: number; to: number; clean: number; dirty: boolean } | null = null;
+  mini: { from: number; to: number; clean: number; dirty: boolean; right: number; wrong: number } | null = null;
+  /** A spot that keeps going wrong. Only offered: nothing moves until the player says so. */
+  stuck: { from: number; to: number } | null = null;
+  /** Goes up when a practice loop ends, so the screen can say so. */
+  looped = 0;
+  /** The note whose wrong octave has been shown already. */
+  private shownOctave = -1;
   result: RunResult | null = null;
   flash = new Map<number, { verdict: Verdict; until: number }>();
   down = new Set<number>();
@@ -62,7 +68,6 @@ export class Conductor {
   private anchor = { ctx: 0, song: 0 };
   private scheduled = 0;
   private release = new Map<number, () => void>();
-  private again: ReturnType<typeof setTimeout> | null = null;
   /** Told when a tapped key is about to sound, so a microphone can ignore it. */
   onEcho?: () => void;
 
@@ -117,16 +122,15 @@ export class Conductor {
     this.last = null;
     this.lastWrong = null;
     this.octave = null;
+    this.stuck = null;
+    this.shownOctave = -1;
     this.slips = 0;
     this.run = !this.listening && !this.waiting ? timedRun(this.song, this.steps) : null;
     this.time = this.waiting ? (this.steps[this.cursor]?.t ?? this.s.unit.start) : this.s.unit.start;
     this.countIn = 0;
   }
 
-  private cancelAgain() { if (this.again) clearTimeout(this.again); this.again = null; }
-
   stop() {
-    this.cancelAgain();
     this.piano.stop();
     this.audio?.pause();
     this.status = "idle";
@@ -136,7 +140,6 @@ export class Conductor {
   /** Hold everything exactly where it is. */
   pause() {
     if (this.status !== "playing") return;
-    this.cancelAgain();
     this.piano.stop();
     this.audio?.pause();
     this.status = "paused";
@@ -158,9 +161,9 @@ export class Conductor {
 
   /** Start, or start again from the top of the unit. */
   async play(from = 0) {
-    this.cancelAgain();
     this.piano.stop();
     this.result = null;
+    this.mini = null;
     this.startAt = from;
     this.reset();
     const u = this.s.unit;
@@ -271,16 +274,48 @@ export class Conductor {
     this.mistakes.set(step, n);
   }
 
-  /** The first place missed twice, as a short loop around it. */
+  /** The first place missed twice, with a note either side. */
   private trouble() {
     for (const [step, n] of this.mistakes) {
       // A microphone mishears now and then, so it gets one more chance than a key does.
       if (n >= (this.s.quiet ? 3 : 2)) {
         this.mistakes.delete(step);
-        return { from: Math.max(0, step - 1), to: Math.min(this.steps.length - 1, step + 1), clean: 0, dirty: false };
+        return { from: Math.max(0, step - 1), to: Math.min(this.steps.length - 1, step + 1) };
       }
     }
     return null;
+  }
+
+  /** Go round the tricky spot until it is clean twice. */
+  practise() {
+    if (!this.stuck) return;
+    this.mini = { ...this.stuck, clean: 0, dirty: false, right: this.right, wrong: this.wrong };
+    this.stuck = null;
+    this.jumpTo(this.mini.from);
+  }
+
+  /** Leave the loop early and go on from just after it. */
+  endPractice() {
+    if (!this.mini) return;
+    const { to, right, wrong } = this.mini;
+    this.mini = null;
+    this.right = right;
+    this.wrong = wrong;
+    this.looped++;
+    this.jumpTo(to + 1);
+    // The loop was the end of the part, so there is nothing left to carry on to.
+    if (this.cursor >= this.steps.length) this.complete(scoreWait(this.right, this.wrong));
+    else this.emit();
+  }
+
+  private jumpTo(cursor: number) {
+    this.cursor = cursor;
+    this.got.clear();
+    this.lastWrong = null;
+    this.shownOctave = -1;
+    this.piano.stop();
+    this.time = this.steps[cursor]?.t ?? this.s.unit.end;
+    this.emit();
   }
 
   /** The notes a listener should be waiting to hear right now. */
@@ -336,7 +371,9 @@ export class Conductor {
       this.wrong++;
       this.miss(pitch);
       const meant = wanted.find((w) => !this.got.has(w) && (w - pitch) % 12 === 0);
-      if (meant !== undefined) {
+      // The same octave slip is explained once per note; after that the red key is enough.
+      if (meant !== undefined && this.shownOctave !== this.cursor) {
+        this.shownOctave = this.cursor;
         show("wrong");
         this.octave = { played: pitch, wanted: meant };
         return this.emit();
@@ -344,14 +381,7 @@ export class Conductor {
       if (this.mini) this.mini.dirty = true;
       else {
         this.mistake(this.cursor);
-        const t = this.trouble();
-        if (t) {
-          this.mini = t;
-          this.cursor = t.from;
-          this.got.clear();
-          this.piano.stop();
-          this.time = this.steps[t.from].t;
-        }
+        this.stuck = this.trouble() ?? this.stuck;
       }
       show("wrong");
       return this.emit();
@@ -404,15 +434,13 @@ export class Conductor {
     const end = this.mini ? this.mini.to + 1 : this.steps.length;
     this.accompany(step.t, this.steps[this.cursor + 1]?.t ?? this.s.unit.end);
     this.cursor++;
+    // Getting past the tricky note on your own withdraws the offer.
+    if (this.stuck && this.cursor > this.stuck.to) this.stuck = null;
     if (this.cursor < end) return;
     if (this.mini) {
       this.mini.clean = this.mini.dirty ? 0 : this.mini.clean + 1;
       this.mini.dirty = false;
-      if (this.mini.clean >= 2) {
-        this.mini = null;
-        this.again = setTimeout(() => void this.play(), 700); // back to the whole chunk
-        return;
-      }
+      if (this.mini.clean >= 2) return this.endPractice();
       this.cursor = this.mini.from;
       this.time = this.steps[this.cursor].t;
       return;
@@ -439,12 +467,13 @@ export class Conductor {
   gotIt() {
     this.piano.stop();
     this.audio?.pause();
-    this.cancelAgain();
     this.complete({ accuracy: 1, onTime: 1, clean: true }, true);
   }
 
   private complete(score: Score, selfReported = false) {
     this.status = "done";
+    this.mini = null;
+    this.stuck = null;
     this.countIn = 0;
     this.result = { ...score, stage: this.s.stage, mode: this.s.mode, selfReported };
     this.finished(this.result);

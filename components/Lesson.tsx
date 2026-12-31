@@ -98,6 +98,9 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
   const buddy = useRef<HTMLDivElement>(null);
   const [cheer, setCheer] = useState<{ mood: Mood; say: string } | null>(null);
   const findWas = useRef(false);
+  /** Set while a part is being played over again on request: where to come back to. */
+  const back = useRef<{ card: Card; settings: Settings; zoom: number } | null>(null);
+  const [carried, setCarried] = useState(false);
   const whole = useMemo<Unit>(() => ({ id: "whole", name: "Whole piece", start: song.chunks[0].start, end: song.chunks[song.chunks.length - 1].end, kind: "full", chunks: [] }), [song]);
 
   const stateOf = useCallback((u: Unit, p: Progress): UnitState => p.units[u.id] ?? freshState(stagesFor(song, u)[0]), [song]);
@@ -126,6 +129,7 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
 
   const finished = useRef<(c: Conductor, r: RunResult) => void>(() => {});
   finished.current = (c, r) => {
+    if (back.current) return doneHearing.current();
     const unit = c.s.unit;
     if (warm.current === "whole") {
       const next = resume.current;
@@ -155,7 +159,7 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
       const at = stages.indexOf(st.stage), ran = stages.indexOf(r.stage);
       // Jumping ahead from the map moves you there.
       if (ran > at) st = { ...st, stage: r.stage, mode: r.stage === "memory" ? "timed" : r.mode, streak: 0, fails: 0 };
-      if (ran < stages.indexOf(st.stage)) next = { kind: "good", title: "Nice practice", text: "Back to where you were." };
+      if (ran < stages.indexOf(st.stage)) next = { kind: "good", title: "Nice practice", text: `Continue takes you back to where you were: ${NAME[st.stage].toLowerCase()}.` };
       else {
         const before = st;
         const out = applyPass(st, stages, r.clean, r.selfReported && st.stage === "together" ? st.mode : r.mode);
@@ -168,8 +172,8 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
         if (out.advanced && st.mastered) next = { kind: "good", title: `${partName(unit)}: learned`, text: "Great job. On to the next part." };
         else if (out.advanced && before.stage === "listen") next = { kind: "good", title: "Now it is your turn", text: `Next: ${NAME[st.stage].toLowerCase()}.` };
         else if (out.advanced) next = { kind: "good", title: "Great job!", text: st.stage === before.stage ? "Next, the same in time with the music." : `Next: ${NAME[st.stage].toLowerCase()}.` };
-        else if (r.clean) next = { kind: "good", title: "Nice!", text: "Once more like that to lock it in." };
-        else next = { kind: "again", title: "Nearly", text: `${percent} ${st.tempo < before.tempo ? "Let's slow it down a little." : "Try it again."}` };
+        else if (r.clean) next = { kind: "good", title: "Nice!", text: "Once more from the top to lock it in." };
+        else next = { kind: "again", title: "Nearly", text: `${percent} ${st.tempo < before.tempo ? "Let's slow it down a little." : "We'll start from the top."}` };
       }
     }
     commit({ ...p, pos: undefined, at: Date.now(), current: unit.id, units: { ...p.units, [unit.id]: st } });
@@ -295,6 +299,15 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
   useEffect(() => { if (hits && hits % 6 === 0) react("cheer", ["Nice!", "Lovely!", "Keep going!"][(hits / 6) % 3]); }, [hits, react]);
   useEffect(() => { if (looping) react("point", "Let's go over that bit"); }, [looping, react]);
 
+  const looped = conductor?.looped ?? 0;
+  useEffect(() => {
+    if (!looped) return;
+    setCarried(true);
+    const t = setTimeout(() => setCarried(false), 3500);
+    return () => clearTimeout(t);
+  }, [looped]);
+
+  const doneHearing = useRef<() => void>(() => {});
   const leaveFinder = useRef<() => void>(() => {});
   const toggle = useRef<() => void>(() => {});
 
@@ -380,8 +393,35 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
       setTimeout(() => { timers.current = []; setOpening(false); void conductor.play(from); }, 1000 + ZOOM_MS + 150),
     ];
   };
+  /** The part a card is about to ask for. */
+  const upcoming = () => {
+    const p = progressRef.current;
+    if (!isLearned(song, p, s.unit)) return s.unit;
+    return (reviewRef.current.length ? units.find((u) => u.id === reviewRef.current[0]) : nextUnit(song, p)) ?? s.unit;
+  };
+  /** Play the part through without leaving the card for good. */
+  const hearPart = () => {
+    if (!card) return;
+    const unit = upcoming();
+    back.current = { card: { ...card, percent: undefined }, settings: s, zoom };
+    setCard(null);
+    setZoom(0);
+    conductor.configure(settingsFor(unit, "listen", freshState(), s));
+    void conductor.play();
+  };
+  doneHearing.current = () => {
+    const was = back.current;
+    if (!was) return;
+    back.current = null;
+    conductor.stop();
+    conductor.configure(was.settings);
+    conductor.result = null;
+    setZoom(was.zoom);
+    setCard(was.card);
+  };
   /** The whole theme again, from the top of the page. */
   const hearWhole = (then: Unit) => {
+    back.current = null;
     resume.current = then;
     warm.current = "whole";
     resumeAt.current = 0;
@@ -398,6 +438,7 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
   };
   /** Leave the opening listens and go straight to the part itself. */
   const toPart = () => {
+    back.current = null;
     timers.current.forEach(clearTimeout);
     setOpening(false);
     setZoom(0);
@@ -433,6 +474,7 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
     setCard(intro(conductor));
   };
   const jump = (unit: Unit, stage?: Stage) => {
+    back.current = null;
     timers.current.forEach(clearTimeout);
     setOpening(false);
     setZoom(0);
@@ -487,6 +529,7 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
     if (before) jump(before, "listen");
   };
   const passPart = () => {
+    back.current = null;
     const unit = opener ? resume.current : s.unit;
     const p = progressRef.current;
     commit({ ...p, pos: undefined, at: Date.now(), units: { ...p.units, [unit.id]: { ...stateOf(unit, p), mastered: true, done: stagesFor(song, unit) } } });
@@ -496,6 +539,7 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
   };
 
   const skip = () => {
+    back.current = null;
     conductor.stop();
     const p = progressRef.current;
     const st = stateOf(s.unit, p);
@@ -524,7 +568,6 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
 
   let hint = "";
   if (conductor.countIn) hint = `Ready… ${conductor.countIn}`;
-  else if (conductor.mini) hint = `Just this bit, twice clean${conductor.mini.clean ? " (one done)" : ""}.`;
   else if (playing) {
     const pitches = (conductor.steps[conductor.cursor]?.notes ?? []).map((i) => song.notes[i][0]);
     // Say which G when a chord has two of them.
@@ -533,6 +576,8 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
     hint = listening ? "Timon is playing. Watch the notes land."
       : s.mode !== "wait" ? "Keep going."
       : conductor.octave ? "Right note, wrong place."
+      : back.current ? "Listening again. Your place is kept."
+      : conductor.lastWrong !== null && pitches.some((n) => n % 12 === conductor.lastWrong! % 12 && n !== conductor.lastWrong) ? `That was ${spot(conductor.lastWrong)}.${fromMemory ? "" : ` Play ${pitches.map(spot).join(" + ")}`}`
       : conductor.lastWrong !== null ? `That was ${noteName(conductor.lastWrong)}.${fromMemory ? "" : ` Play ${names.join(" + ")}`}`
       : fromMemory ? "Play the next notes."
       : names.length > 1 ? `Play ${names.join(" + ")} together` : `Play ${names[0]}`;
@@ -569,7 +614,7 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
         <button className="chip" onClick={() => setMap(true)} aria-haspopup="dialog">All steps</button>
       </header>
       <div className="coach">
-        <p className="where">{opener ? "The whole theme" : `${partName(s.unit)} · step ${stages.indexOf(s.stage) + 1} of ${stages.length} · ${NAME[s.stage]}`}</p>
+        <p className="where">{opener ? "The whole theme" : `${partName(s.unit)} · step ${stages.indexOf(s.stage) + 1} of ${stages.length} · ${NAME[s.stage]}`}{playing && !listening && s.mode === "wait" && !conductor.mini ? ` · note ${Math.min(conductor.cursor + 1, conductor.steps.length)} of ${conductor.steps.length}` : ""}</p>
         <p className="hint" role="status">{paused ? "Paused" : hint}{conductor.last && playing && !listening && s.mode === "timed" ? <span className={`verdict v-${conductor.last}`}> {conductor.last}</span> : null}</p>
       </div>
 
@@ -577,6 +622,15 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
         <Board conductor={conductor} view={view} zoom={zoom} buddy={buddy} />
         {/* Never two of them: the progress piano has its own, so this one steps aside. */}
         {prefs.buddy && !opening && <div className="buddy-spot" ref={buddy} style={{ visibility: card?.percent && !playing && !paused && !find && !octave ? "hidden" : undefined }}><Buddy mood={mascot.mood} say={mascot.say} /></div>}
+        {/* Never moves you by itself: it says what happened and waits to be asked. */}
+        {playing && !find && !octave && (back.current || conductor.stuck || conductor.mini || carried) && (
+          <div className="stuck" role="status">
+            {back.current ? <button onClick={() => doneHearing.current()}>Stop listening</button>
+              : conductor.mini ? <><span>Practising {conductor.mini.to - conductor.mini.from + 1} notes · {conductor.mini.clean} of 2 clean</span><button onClick={() => conductor.endPractice()}>Carry on</button></>
+              : conductor.stuck ? <><span>This spot is tricky.</span><button onClick={() => conductor.practise()}>Practise {conductor.stuck.to - conductor.stuck.from + 1} notes</button></>
+              : <span>Carrying on from note {Math.min(conductor.cursor + 1, conductor.steps.length)}.</span>}
+          </div>
+        )}
         {fromMemory && playing && <p className="memory-mark" aria-hidden="true">From memory</p>}
         {conductor.wrongs > 0 && <div className="wrong-glow" key={conductor.wrongs} aria-hidden="true" />}
         {octave && (() => {
@@ -616,6 +670,7 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
               <p>Your place is kept.</p>
               <button className="big" onClick={() => conductor.resume()}>Resume</button>
               <button className="link" onClick={() => void conductor.play()}>Start this part over</button>
+              {back.current && <button className="link" onClick={() => doneHearing.current()}>Stop listening</button>}
               {opener && <button className="link" onClick={toPart}>Skip the listening</button>}
             </section>
           </div>
@@ -635,6 +690,7 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
               {card.kind === "welcome" && <button className="link" onClick={() => hearWhole(s.unit)}>Hear the whole theme first</button>}
               {card.kind === "start" && !listening && !hasInput && <button className="link" onClick={() => chooseInput("mic")}>Use my microphone</button>}
               {(card.kind === "good" || card.kind === "again") && <button className="big" onClick={carryOn}>{card.kind === "good" ? "Continue" : "Try again"}</button>}
+              {card.kind !== "finished" && !opener && !(card.kind === "start" && listening) && <button className="link" onClick={hearPart}>Listen to this part</button>}
               {card.kind === "finished" && <button className="big" onClick={() => jump(units[units.length - 1], "memory")}>Play the whole piece</button>}
               {card.kind === "start" && !listening && <button className="link" onClick={skip}>Skip this step</button>}
               {opener && <button className="link" onClick={toPart}>{Object.keys(progress.units).length ? "Skip to where I was" : "Skip the listening"}</button>}
