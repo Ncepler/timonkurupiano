@@ -25,9 +25,8 @@
   --bg: #f5eee1; --raise: #fffaf0; --line: #d9c7ab; --ink: #2b1d11; --dim: #6b5842;
   --flame: #a8641a; --right: #c9822a; --left: #2c7594;
 }
-html.theming::view-transition-old(root) { animation: none; }
-html.theming::view-transition-new(root) { animation: daybreak 700ms var(--ease-in-out); }
-@keyframes daybreak { from { clip-path: circle(0 at var(--tx) var(--ty)); } to { clip-path: circle(150vmax at var(--tx) var(--ty)); } }
+/* The circle itself is animated from lib/settings.ts, starting at the button pressed. */
+html.theming::view-transition-old(root), html.theming::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 
 html {
   background: var(--bg);

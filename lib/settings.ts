@@ -30,11 +30,18 @@ export const usePrefs = () =>
 export function setTheme(theme: Prefs["theme"], from?: Element) {
   const root = document.documentElement;
   const apply = () => { root.dataset.theme = theme; setPrefs({ theme }); };
-  const doc = document as Document & { startViewTransition?: (f: () => void) => { finished: Promise<void> } };
+  const doc = document as Document & { startViewTransition?: (f: () => void) => { ready: Promise<void>; finished: Promise<void> } };
   if (!doc.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return apply();
+  // Measured before anything changes, and handed to the animation as plain numbers:
+  // Safari ignores CSS variables there and opens the circle from the middle.
   const r = from?.getBoundingClientRect();
-  root.style.setProperty("--tx", `${r ? r.left + r.width / 2 : innerWidth}px`);
-  root.style.setProperty("--ty", `${r ? r.top + r.height / 2 : 0}px`);
+  const x = r ? r.left + r.width / 2 : innerWidth, y = r ? r.top + r.height / 2 : 0;
+  const far = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
   root.classList.add("theming");
-  void doc.startViewTransition(apply).finished.finally(() => root.classList.remove("theming"));
+  const change = doc.startViewTransition(apply);
+  void change.ready.then(() => root.animate(
+    { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${far}px at ${x}px ${y}px)`] },
+    { duration: 700, easing: "cubic-bezier(0.77, 0, 0.175, 1)", pseudoElement: "::view-transition-new(root)" },
+  )).catch(() => {});
+  void change.finished.finally(() => root.classList.remove("theming"));
 }
