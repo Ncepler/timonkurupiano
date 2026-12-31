@@ -52,7 +52,7 @@ export function layoutKeys(lo: number, hi: number, width: number): Key[] {
 /** Taller on tall screens, but never so tall that narrow keys look like slats. */
 export const keyboardHeight = (h: number, keys: Key[] = []) => {
   const white = keys.find((k) => !k.black)?.w ?? Infinity;
-  return Math.round(Math.max(56, Math.min(230, Math.max(96, h * 0.38), white * 6.8)));
+  return Math.round(Math.max(56, Math.min(220, Math.max(96, h * 0.36), white * 5.8)));
 };
 
 export function keyAt(keys: Key[], x: number, y: number, h: number): number | null {
@@ -65,7 +65,8 @@ export function keyAt(keys: Key[], x: number, y: number, h: number): number | nu
   return keys.find((k) => !k.black && x >= k.x && x < k.x + k.w)?.pitch ?? null;
 }
 
-export type View = { notes: boolean; keys: boolean };
+export type View = { notes: boolean; keys: boolean; names: boolean; light: boolean };
+const BADGE = ["#e8a657", "#86bfd6", "#a5d68e"];
 
 /** Right hand: solid amber, round. Left hand: outlined blue, square. Each says its note. */
 export function draw(ctx: CanvasRenderingContext2D, w: number, h: number, keys: Key[], c: Conductor, view: View) {
@@ -77,7 +78,7 @@ export function draw(ctx: CanvasRenderingContext2D, w: number, h: number, keys: 
   ctx.clearRect(0, 0, w, h);
 
   // Lane guides at every C and F, and bar lines.
-  ctx.fillStyle = "rgba(239,228,210,.07)";
+  ctx.fillStyle = view.light ? "rgba(60,38,18,.11)" : "rgba(239,228,210,.07)";
   for (const k of keys) if (!k.black && (k.pitch % 12 === 0 || k.pitch % 12 === 5)) ctx.fillRect(k.x, 0, 1, line);
   for (const t of barLines(song.tempo, c.time, c.time + span)) {
     const y = line - (t - c.time) * px;
@@ -120,7 +121,10 @@ export function draw(ctx: CanvasRenderingContext2D, w: number, h: number, keys: 
     ctx.shadowBlur = 0;
     if (hand === "L") { ctx.strokeStyle = "#a9dbee"; ctx.lineWidth = 2; ctx.stroke(); }
     if (wanted) { ctx.strokeStyle = "#fff6e4"; ctx.lineWidth = 2.5; ctx.stroke(); }
-    if (bw >= 11) {
+    // Letters fade in as the keys widen, so a zoom never makes them pop.
+    const fade = view.names ? Math.min(1, (bw - 9) / 5) : 0;
+    if (fade > 0) {
+      ctx.globalAlpha *= fade;
       ctx.fillStyle = hand === "R" ? "#3a2408" : "#e6f6fd";
       ctx.font = `700 ${bw >= 18 ? 12 : 9}px system-ui, sans-serif`;
       ctx.textAlign = "center";
@@ -131,15 +135,39 @@ export function draw(ctx: CanvasRenderingContext2D, w: number, h: number, keys: 
   });
 
   for (const i of target?.notes ?? []) lit.set(song.notes[i][0], c.handOf(i));
+  const find = c.finding;
+  if (find) {
+    const marks = new Map<number, "L" | "R" | "X">([[find.target, "R"]]);
+    if (find.here !== null && find.here !== find.target) marks.set(find.here, "X");
+    keyboard(ctx, w, line, kh, keys, c, marks, view.names);
+    // Numbered stepping stones: middle C, the right C, then the note.
+    const anchor = Math.floor(find.target / 12) * 12;
+    const stones = [...new Set([60, anchor, find.target])];
+    stones.forEach((p, i) => {
+      const k = keys.find((x) => x.pitch === p);
+      if (!k) return;
+      // On the key itself, so the card above can never hide it.
+      const x = k.x + k.w / 2, y = line + kh * (k.black ? 0.45 : 0.76);
+      ctx.fillStyle = BADGE[i];
+      ctx.strokeStyle = "#1a1008";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#1a1008";
+      ctx.font = "700 12px system-ui, sans-serif";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(String(i + 1), x, y + 0.5);
+    });
+    return;
+  }
   // Wrong octave: only the key played and the key meant, whatever help is showing.
   if (c.octave) {
     const hand = target?.notes.find((i) => song.notes[i][0] === c.octave!.wanted);
-    keyboard(ctx, w, line, kh, keys, c, new Map([[c.octave.wanted, hand === undefined ? "R" : c.handOf(hand)], [c.octave.played, "X"]]));
-  } else keyboard(ctx, w, line, kh, keys, c, view.keys ? lit : new Map());
+    keyboard(ctx, w, line, kh, keys, c, new Map([[c.octave.wanted, hand === undefined ? "R" : c.handOf(hand)], [c.octave.played, "X"]]), view.names);
+  } else keyboard(ctx, w, line, kh, keys, c, view.keys ? lit : new Map(), view.names);
 }
 
 /* A piano seen from the bench: felt strip, ivory with a front lip, ebony with a shine. */
-function keyboard(ctx: CanvasRenderingContext2D, w: number, line: number, kh: number, keys: Key[], c: Conductor, lit: Map<number, "L" | "R" | "X">) {
+function keyboard(ctx: CanvasRenderingContext2D, w: number, line: number, kh: number, keys: Key[], c: Conductor, lit: Map<number, "L" | "R" | "X">, names: boolean) {
   ctx.fillStyle = "#0b0706";
   ctx.fillRect(0, line, w, kh);
   const top = line + 7, full = kh - 7;
@@ -182,7 +210,7 @@ function keyboard(ctx: CanvasRenderingContext2D, w: number, line: number, kh: nu
       }
       ctx.textAlign = "center";
       ctx.textBaseline = "alphabetic";
-      if (hand && k.w >= 11) {
+      if (hand && names && k.w >= 11) {
         ctx.fillStyle = "#1a120c";
         ctx.font = "700 12px system-ui, sans-serif";
         ctx.fillText(noteName(k.pitch), k.x + k.w / 2, y + height - (black ? 14 : 24));

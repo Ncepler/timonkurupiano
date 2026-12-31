@@ -20,7 +20,11 @@ export type UnitState = {
   done: Stage[];
 };
 
-export type Progress = { v: 1; units: Record<string, UnitState>; at: number; current?: string };
+export type Progress = {
+  v: 1; units: Record<string, UnitState>; at: number; current?: string;
+  /** The exact note reached, so a refresh mid-step loses nothing. */
+  pos?: { unit: string; stage: Stage; mode: Mode; cursor: number };
+};
 
 export const emptyProgress = (): Progress => ({ v: 1, units: {}, at: 0 });
 
@@ -106,4 +110,15 @@ export function loadProgress(slug: string): Progress {
 }
 export function saveProgress(slug: string, p: Progress) {
   try { localStorage.setItem(`tk:${slug}`, JSON.stringify(p)); } catch {}
+}
+
+/** How much of the whole piece is behind you, 0 to 100. */
+export function percentDone(song: Song, progress: Progress): number {
+  let done = 0, total = 0;
+  for (const u of pathFor(song)) {
+    const stages = stagesFor(song, u);
+    total += stages.length;
+    done += isLearned(song, progress, u) ? stages.length : stages.filter((s) => progress.units[u.id]?.done.includes(s)).length;
+  }
+  return total ? Math.round((done / total) * 100) : 0;
 }

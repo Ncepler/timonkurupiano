@@ -6,7 +6,9 @@ import type { Mode, Stage, Unit } from "./progress";
 import type { Hand, Song } from "./types";
 import { barSeconds } from "./types";
 
-export type Status = "idle" | "playing" | "done";
+export type Status = "idle" | "playing" | "paused" | "done";
+/** "Where am I?": the note being looked for and the key last played. */
+export type Finding = { target: number; here: number | null; found: boolean };
 export type RunResult = Score & { stage: Stage; mode: Mode; selfReported?: boolean };
 
 export type Settings = {
@@ -47,6 +49,11 @@ export class Conductor {
   /** Right letter, wrong octave: held up on screen until the lesson clears it. */
   octave: { played: number; wanted: number } | null = null;
   private slips = 0;
+  finding: Finding | null = null;
+  /** Right notes so far, for anyone who wants to cheer a run of them. */
+  hits = 0;
+  private startAt = 0;
+  private previous: { notes: number[]; at: number } = { notes: [], at: 0 };
   /** Notes of the current chord found so far, and when. */
   private got = new Map<number, number>();
   private right = 0;
@@ -83,7 +90,8 @@ export class Conductor {
       this.audio.playbackRate = next.tempo / 100;
       this.audio.preservesPitch = true;
     }
-    const restart = prev === next || prev.unit.id !== next.unit.id || prev.stage !== next.stage || prev.mode !== next.mode || prev.hand !== next.hand || (prev.tempo !== next.tempo && next.stage !== "listen");
+    // Speed only matters to the clock in timed play; changing it must not lose your place.
+    const restart = prev === next || prev.unit.id !== next.unit.id || prev.stage !== next.stage || prev.mode !== next.mode || prev.hand !== next.hand || (prev.tempo !== next.tempo && next.mode === "timed" && next.stage !== "listen");
     if (!restart) return this.emit();
     this.stop();
     this.mini = null;
@@ -100,7 +108,10 @@ export class Conductor {
   }
 
   private reset() {
-    this.cursor = this.mini?.from ?? 0;
+    this.cursor = this.mini?.from ?? Math.max(0, Math.min(this.startAt, this.steps.length - 1));
+    this.startAt = 0;
+    this.previous = { notes: [], at: 0 };
+    this.finding = null;
     this.got.clear();
     this.right = this.wrong = 0;
     this.last = null;
@@ -122,13 +133,35 @@ export class Conductor {
     this.release.clear();
   }
 
-  pause() { this.stop(); this.emit(); }
+  /** Hold everything exactly where it is. */
+  pause() {
+    if (this.status !== "playing") return;
+    this.cancelAgain();
+    this.piano.stop();
+    this.audio?.pause();
+    this.status = "paused";
+    this.emit();
+  }
+
+  /** Carry on from a pause. A timed run starts over, with its count-in. */
+  resume() {
+    if (this.status !== "paused") return;
+    if (this.listening && this.audio) {
+      this.status = "playing";
+      void this.audio.play().catch(() => { this.status = "paused"; this.emit(); });
+    } else if (this.waiting) {
+      void this.piano.ctx.resume();
+      this.status = "playing";
+    } else void this.play();
+    this.emit();
+  }
 
   /** Start, or start again from the top of the unit. */
-  async play() {
+  async play(from = 0) {
     this.cancelAgain();
     this.piano.stop();
     this.result = null;
+    this.startAt = from;
     this.reset();
     const u = this.s.unit;
     if (this.listening && this.audio) {
@@ -241,7 +274,8 @@ export class Conductor {
   /** The first place missed twice, as a short loop around it. */
   private trouble() {
     for (const [step, n] of this.mistakes) {
-      if (n >= 2) {
+      // A microphone mishears now and then, so it gets one more chance than a key does.
+      if (n >= (this.s.quiet ? 3 : 2)) {
         this.mistakes.delete(step);
         return { from: Math.max(0, step - 1), to: Math.min(this.steps.length - 1, step + 1), clean: 0, dirty: false };
       }
@@ -251,6 +285,7 @@ export class Conductor {
 
   /** The notes a listener should be waiting to hear right now. */
   expected(stamp = performance.now()): number[] {
+    if (this.finding) return [this.finding.target];
     if (this.status !== "playing" || this.listening || this.octave) return [];
     this.prune();
     if (this.waiting) return (this.steps[this.cursor]?.notes ?? []).map((i) => this.song.notes[i][0]).filter((p) => !this.got.has(p));
@@ -265,6 +300,10 @@ export class Conductor {
       void this.piano.ctx.resume();
       this.release.get(pitch)?.();
       this.release.set(pitch, this.piano.play(pitch, 0, undefined, velocity));
+    }
+    if (this.finding) {
+      this.finding = { ...this.finding, here: pitch, found: pitch === this.finding.target };
+      return this.emit();
     }
     if (this.status !== "playing" || this.listening || this.octave) return;
     const show = (verdict: Verdict) => { this.flash.set(pitch, { verdict, until: performance.now() + 380 }); this.last = verdict; };
@@ -292,6 +331,8 @@ export class Conductor {
     if (!step) return;
     const wanted = step.notes.map((i) => this.song.notes[i][0]);
     if (!wanted.includes(pitch)) {
+      // The microphone can hear the last note still ringing; that is not a mistake.
+      if (this.s.quiet && this.previous.notes.includes(pitch) && stamp - this.previous.at < 3000) return;
       this.wrong++;
       this.miss(pitch);
       const meant = wanted.find((w) => !this.got.has(w) && (w - pitch) % 12 === 0);
@@ -320,6 +361,7 @@ export class Conductor {
     this.got.set(pitch, stamp);
     if (again) return;
     this.right++;
+    this.hits++;
     show("perfect");
     if (wanted.every((p) => this.got.has(p))) this.stepDone(step);
     this.emit();
@@ -328,6 +370,15 @@ export class Conductor {
   private miss(pitch: number) {
     this.wrongs++;
     this.lastWrong = pitch;
+  }
+
+  find(target: number) {
+    this.finding = { target, here: null, found: false };
+    this.emit();
+  }
+  stopFinding() {
+    this.finding = null;
+    this.emit();
   }
 
   /** Sound a note as an example, whatever the settings say. */
@@ -347,6 +398,7 @@ export class Conductor {
   }
 
   private stepDone(step: Step) {
+    this.previous = { notes: step.notes.map((i) => this.song.notes[i][0]), at: performance.now() };
     this.got.clear();
     this.lastWrong = null;
     const end = this.mini ? this.mini.to + 1 : this.steps.length;

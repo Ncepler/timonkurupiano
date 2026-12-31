@@ -60,6 +60,8 @@ export class Ear {
   /** What was being asked for when the last strike landed, once it has counted for something. */
   private asked = new Set<number>();
   private spent = false;
+  /** Notes that just counted: hearing one again is its tail, not a wrong note. */
+  private recent = new Map<number, number>();
   private last: Float32Array | null = null;
   /** Strikes on which a note looked like a mere overtone, so nobody gets stuck. */
   private doubted = new Map<number, number[]>();
@@ -139,6 +141,7 @@ export class Ear {
       this.doubted.delete(p);
       this.held.set(p, { gone: 0, at: now });
       this.answered = this.spent = true;
+      this.recent.set(p, now);
       out.push({ pitch: p, wrong: false });
     }
     for (const [p, h] of this.held) {
@@ -164,7 +167,8 @@ export class Ear {
       // The wrong octave: the wanted note is either missing, or only there as an overtone.
       const octave = expected.some((e) => e !== best && (best - e) % 12 === 0 && (best < e ? !sounding(e) || overtone(e) : !sounding(e)));
       // Otherwise octaves and fifths of a wanted note are usually its own overtones.
-      if (best && score > floor * 30 && (octave || !expected.some((e) => [0, 7].includes(Math.abs(best - e) % 12)))) {
+      const tail = [0, 12, 19, 24].some((d) => now - (this.recent.get(best - d) ?? -1e9) < 3000);
+      if (best && !tail && score > floor * 30 && (octave || !expected.some((e) => [0, 7].includes(Math.abs(best - e) % 12)))) {
         this.answered = true;
         out.push({ pitch: best, wrong: true });
       }

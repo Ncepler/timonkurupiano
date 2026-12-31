@@ -2,6 +2,7 @@ import Link from "next/link";
 import Hero from "@/components/Hero";
 import PieceFilm from "@/components/PieceFilm";
 import Ribbon from "@/components/Ribbon";
+import SettingsMenu from "@/components/SettingsMenu";
 import { listSongs, readSong, songData } from "@/lib/songs";
 
 const PATH = [
@@ -16,6 +17,7 @@ export default function Home() {
   const first = songs.find((s) => s.hasLesson);
   return (
     <main className="home">
+      <SettingsMenu page=".home" />
       <Hero image={songs.find((s) => s.poster)?.poster} learn={first && `/learn/${first.slug}`} />
       <section className="pieces" id="pieces" aria-labelledby="pieces-title">
         <h2 id="pieces-title" className="sr-only">Pieces</h2>

@@ -32,7 +32,7 @@ function run(plays: [number, number][], expected: number[]) {
 
 /** Like the lesson: the next step is only listened for once this one is done.
     Keys are held down, so earlier notes keep ringing. */
-function lesson(plays: [number, number, number?][], steps: number[][], hold = 9) {
+function lesson(plays: [number, number, number?][], steps: number[][], hold = 9, wrongs: number[] = []) {
   const track = new Float32Array(RATE * 9).map((_, i) => (((i * 7919) % 101) / 101 - 0.5) * 0.001);
   for (const [midi, at, gain = 0.4] of plays) {
     const n = note(midi);
@@ -42,7 +42,7 @@ function lesson(plays: [number, number, number?][], steps: number[][], hold = 9)
   let step = 0;
   for (let t = WINDOW; t < track.length && step < steps.length; t += Math.round(RATE * 0.033)) {
     const want = steps[step].filter((p) => !got.has(p));
-    for (const h of ear.hear(track.subarray(t - WINDOW, t), (t / RATE) * 1000, want)) if (!h.wrong) got.add(h.pitch);
+    for (const h of ear.hear(track.subarray(t - WINDOW, t), (t / RATE) * 1000, want)) { if (h.wrong) wrongs.push(h.pitch); else got.add(h.pitch); }
     if (steps[step].every((p) => got.has(p))) { done.push(step++); got.clear(); }
   }
   return done.length;
@@ -62,6 +62,19 @@ describe("one strike, one step", () => {
         const plays = steps.slice(0, upTo).flatMap((s, i) => s.map((p) => [p, 0.5 + i] as [number, number]));
         expect(lesson(plays, steps), `${upTo} strikes of ${JSON.stringify(steps)}`).toBe(upTo);
       }
+  }, 60_000);
+});
+
+describe("a note just played", () => {
+  it("is not called wrong while it is still ringing", () => {
+    for (const steps of PHRASES) {
+      const plays = steps.flatMap((s, i) => s.map((p) => [p, 0.5 + i * 0.9] as [number, number]));
+      for (const hold of [1.2, 9]) {
+        const wrongs: number[] = [];
+        lesson(plays, steps, hold, wrongs);
+        expect(wrongs, `${JSON.stringify(steps)} held ${hold}`).toEqual([]);
+      }
+    }
   }, 60_000);
 });
 

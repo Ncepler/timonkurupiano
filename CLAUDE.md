@@ -6,6 +6,9 @@ A private website so composer Timon Kuru can see his work presented and how fans
 - `/` is a portfolio for Timon's work: a big hero with his name, then his pieces, each with his video and a "Learn this piece" button.
 - `/learn/[song]` holds everything about learning, with a simple way back to `/`. It is one guided path: each visit opens on the full piano, plays the whole theme, then the part about to be learned; a card says what to do next and praises a good run. Nobody has to pick a mode; "All steps" lets them jump.
 - Input: MIDI, the microphone (`lib/detect.ts`, checks for the expected notes), or the on-screen keys.
+- A settings corner (`components/SettingsMenu.tsx`) holds input, keyboard view, note names, candlelight or daylight, and the note mascot (`components/Buddy.tsx`, original character).
+- Progress is saved to the exact note. A returning visitor gets "Welcome back" and continues, with a restart option. A break card shows percent done between steps.
+- Builder code (in `lib/settings.ts`) unlocks skip buttons. It is a convenience, not security.
 - The footer credit is "Site by Vilas Studio".
 - A piece is a folder in `public/songs/<slug>/` (`meta.json`, `song.json`, `audio.m4a`, `video.mp4`, `poster.jpg`). Adding one is data only.
 - Show only what is in the files. Where more pieces would go, keep a small "More pieces coming" line.

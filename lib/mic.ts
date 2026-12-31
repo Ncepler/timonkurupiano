@@ -3,7 +3,8 @@ import { Ear, WINDOW } from "./detect";
 /* Reads the microphone about thirty times a second. Audio never leaves the page. */
 export async function listenMic(ctx: AudioContext, expected: () => number[], onNote: (pitch: number, at: number) => void, onLevel?: (level: number) => void) {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-  await ctx.resume();
+  // Not awaited: an iPhone can leave this pending until the next tap.
+  void ctx.resume().catch(() => {});
   const source = ctx.createMediaStreamSource(stream);
   const analyser = ctx.createAnalyser();
   analyser.fftSize = WINDOW;
@@ -23,6 +24,8 @@ export async function listenMic(ctx: AudioContext, expected: () => number[], onN
   return {
     /** Stop listening to ourselves after the app makes a sound. */
     mute(ms: number) { mutedUntil = performance.now() + ms; },
+    /** False once a tab switch or a phone call has cut the line. */
+    alive: () => ctx.state === "running" && stream.getTracks().every((t) => t.readyState === "live" && !t.muted),
     stop() { clearInterval(timer); source.disconnect(); stream.getTracks().forEach((t) => t.stop()); },
   };
 }

@@ -5,6 +5,7 @@ import "@fontsource/cormorant-garamond/400-italic.css";
 import "@fontsource/instrument-sans/400.css";
 import "@fontsource/instrument-sans/600.css";
 import "../vendor/kopp/kopp.css";
+import "../vendor/menu/menu.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -17,12 +18,15 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: "#120d0a",
-  colorScheme: "dark",
 };
+
+/* Before the first paint, so daylight readers never see a dark flash. */
+const theme = `try{var t=JSON.parse(localStorage.getItem("tk-settings")||"{}").theme;if(t)document.documentElement.dataset.theme=t}catch(e){}`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head><script dangerouslySetInnerHTML={{ __html: theme }} /></head>
       <body>{children}</body>
     </html>
   );
