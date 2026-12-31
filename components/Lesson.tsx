@@ -11,7 +11,8 @@ import {
   type Mode, type Progress, type Stage, type Unit, type UnitState,
 } from "@/lib/progress";
 import type { Song, SongMeta } from "@/lib/types";
-import Board from "./Board";
+import Board, { ZOOM_MS } from "./Board";
+import { noteName } from "./draw";
 import PianoLoader from "./PianoLoader";
 
 const NAME: Record<Stage, string> = { listen: "Listen", right: "Right hand", left: "Left hand", together: "Both hands", memory: "From memory" };
@@ -19,7 +20,7 @@ const handFor = (s: Stage) => (s === "right" ? "R" : s === "left" ? "L" : "both"
 const partName = (u: Unit) => (u.kind === "full" ? "The whole piece" : u.kind === "join" ? `Parts ${u.name} together` : `Part ${u.name}`);
 
 function brief(stage: Stage, mode: Mode, hasMic: boolean) {
-  if (stage === "listen") return { title: "Listen first", text: "Just listen to Timon play this part and watch where the notes land." };
+  if (stage === "listen") return { title: "Listen to this part", text: "This is the bit you are about to play. Watch where the notes land." };
   if (stage === "memory") return { title: "Now from memory", text: "No falling notes and no lit keys. Play it after the one bar count-in." };
   if (mode === "timed") return { title: "Both hands, in time", text: "A one bar count-in, then keep going with the music." };
   const who = stage === "right" ? "your right hand" : stage === "left" ? "your left hand" : "both hands";
@@ -74,6 +75,16 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
   const mic = useRef<Mic | null>(null);
   const [card, setCard] = useState<Card | null>(null);
   const [map, setMap] = useState(false);
+  /** The listening that opens every visit: the whole piece, then the part about to be played. */
+  const warm = useRef<"whole" | "part" | null>("whole");
+  const [zoom, setZoom] = useState(2);
+  const [opening, setOpening] = useState(false);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  /** The part waiting behind the opening listen. */
+  const resume = useRef<Unit>(units[0]);
+  /** Reconnects sound and microphone after the tab has been away. */
+  const wake = useRef<() => void>(() => {});
+  const whole = useMemo<Unit>(() => ({ id: "whole", name: "Whole piece", start: song.chunks[0].start, end: song.chunks[song.chunks.length - 1].end, kind: "full", chunks: [] }), [song]);
 
   const stateOf = useCallback((u: Unit, p: Progress): UnitState => p.units[u.id] ?? freshState(stagesFor(song, u)[0]), [song]);
 
@@ -102,6 +113,15 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
   const finished = useRef<(c: Conductor, r: RunResult) => void>(() => {});
   finished.current = (c, r) => {
     const unit = c.s.unit;
+    if (warm.current === "whole") {
+      const next = resume.current;
+      return setCard({ kind: "good", title: `Now just ${partName(next).replace(/^(The|Part)/, (w) => w.toLowerCase())}`, text: "Listen to the bit you are about to play." });
+    }
+    if (warm.current === "part") {
+      warm.current = null;
+      load(c, unit);
+      return setCard(intro(c));
+    }
     const stages = stagesFor(song, unit);
     const p = progressRef.current;
     let st = stateOf(unit, p);
@@ -126,7 +146,7 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
         const out = applyPass(st, stages, r.clean, r.selfReported && st.stage === "together" ? st.mode : r.mode);
         st = out.state;
         if (out.advanced && st.mastered) next = { kind: "good", title: `${partName(unit)}: learned`, text: "Great job. On to the next part." };
-        else if (out.advanced && before.stage === "listen") next = { kind: "good", title: "Now it is your turn", text: "" };
+        else if (out.advanced && before.stage === "listen") next = { kind: "good", title: "Now it is your turn", text: `Next: ${NAME[st.stage].toLowerCase()}.` };
         else if (out.advanced) next = { kind: "good", title: "Great job!", text: st.stage === before.stage ? "Next, the same in time with the music." : `Next: ${NAME[st.stage].toLowerCase()}.` };
         else if (r.clean) next = { kind: "good", title: "Nice!", text: "Once more like that to lock it in." };
         else next = { kind: "again", title: "Nearly", text: `${percent} ${st.tempo < before.tempo ? "Let's slow it down a little." : "Try it again."}` };
@@ -138,6 +158,7 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
 
   /** The "what now" card for a part that is ready to play. */
   const intro = (c: Conductor): Card => {
+    if (warm.current === "whole") return { kind: "start", title: "Hear the whole theme", text: "Then you learn it a few bars at a time." };
     const b = brief(c.s.stage, c.s.mode, !!mic.current || midi.length > 0);
     return { kind: "start", title: b.title, text: b.text };
   };
@@ -153,12 +174,11 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
     const audio = meta.audio ? new Audio(meta.audio) : null;
     if (audio) audio.preload = "auto";
     const first = units.find((u) => u.id === (reviewRef.current[0] ?? p.current) && (reviewRef.current.length || !isLearned(song, p, u))) ?? nextUnit(song, p) ?? units[units.length - 1];
-    const st = stateOf(first, p);
-    const c: Conductor = new Conductor(song, piano, audio, settingsFor(first, reviewRef.current[0] === first.id ? "memory" : st.stage, st), redraw, (r) => finished.current(c, r));
+    resume.current = first;
+    warm.current = "whole";
+    const c: Conductor = new Conductor(song, piano, audio, settingsFor(whole, "listen", freshState()), redraw, (r) => finished.current(c, r));
     setConductor(c);
-    setCard(nextUnit(song, p) || reviewRef.current.length
-      ? { kind: "start", title: reviewRef.current.length ? "Welcome back" : brief(c.s.stage, c.s.mode, false).title, text: reviewRef.current.length ? "First, one run from memory to see what stuck." : brief(c.s.stage, c.s.mode, false).text }
-      : { kind: "finished", title: "You learned the whole piece", text: "Play it again any time, or pick a part from the map." });
+    setCard({ kind: "start", title: "First, hear the whole theme", text: "Then you learn it a few bars at a time." });
     if (process.env.NODE_ENV !== "production") (window as unknown as { __lesson: Conductor }).__lesson = c;
     // Fetch this piece's piano notes now, so the first press sounds at once.
     let live = true;
@@ -168,15 +188,35 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
     listenMidi((e) => (e.on ? c.press(e.pitch, e.at) : c.lift(e.pitch)), (names) => !gone && setMidi(names))
       .then((f) => { if (gone) f?.(); else off = f; })
       .catch(() => {});
-    const hidden = () => { if (document.hidden && c.status === "playing") c.pause(); };
-    document.addEventListener("visibilitychange", hidden);
+    // Leaving the tab stops the lesson and can silently deafen the microphone and the
+    // speakers, so put the card back on the way out and reconnect on the way in.
+    let away = false;
+    const seen = () => {
+      if (document.hidden) {
+        away = true;
+        const busy = c.status === "playing" || timers.current.length > 0;
+        timers.current.forEach(clearTimeout);
+        timers.current = [];
+        setOpening(false);
+        if (c.octave) c.octave = null;
+        if (busy && c.status !== "done") { c.pause(); setCard(intro(c)); }
+      } else if (away) wake.current();
+    };
+    // iPhones only let sound restart inside a tap, so try again on the next one.
+    const tapped = () => { if (away) { away = false; wake.current(); } };
+    document.addEventListener("visibilitychange", seen);
+    addEventListener("pageshow", seen);
+    addEventListener("pointerdown", tapped);
     return () => {
       live = false; gone = true; off?.();
+      timers.current.forEach(clearTimeout);
       mic.current?.stop(); mic.current = null;
-      document.removeEventListener("visibilitychange", hidden);
+      document.removeEventListener("visibilitychange", seen);
+      removeEventListener("pageshow", seen);
+      removeEventListener("pointerdown", tapped);
       c.destroy(); void ctx.close();
     };
-  }, [meta, song, units, stateOf, settingsFor, onReady]);
+  }, [meta, song, units, whole, stateOf, settingsFor, onReady]);
 
   useEffect(() => {
     if (!conductor) return;
@@ -198,19 +238,20 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
     return () => { removeEventListener("keydown", down); removeEventListener("keyup", up); };
   }, [conductor]);
 
-  if (!conductor || !progress) return null;
-
-  const { s, status } = conductor;
-  const playing = status === "playing";
-  const listening = s.stage === "listen";
-  const state = stateOf(s.unit, progress);
-  const stages = stagesFor(song, s.unit);
-  const fromMemory = s.stage === "memory";
-  const view = { notes: !fromMemory, keys: !fromMemory && !(s.stage === "together" && s.stage === state.stage && (state.mode === "timed" || state.streak > 0)) };
-  const learned = units.filter((u) => isLearned(song, progress, u)).length;
-  const hasInput = midi.length > 0 || micOn;
+  const octave = conductor?.octave ?? null;
+  useEffect(() => {
+    if (!conductor || !octave) return;
+    // Zoom out, sound what was played, then what was meant, then carry on.
+    const t = [
+      setTimeout(() => conductor.demo(octave.played), 600),
+      setTimeout(() => conductor.demo(octave.wanted), 1900),
+      setTimeout(() => conductor.endOctave(), 4200),
+    ];
+    return () => t.forEach(clearTimeout);
+  }, [conductor, octave]);
 
   const enableMic = async () => {
+    if (!conductor) return;
     setMicNote("");
     // An iPhone only records and plays together in this mode.
     const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
@@ -232,17 +273,71 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
     }
   };
   const disableMic = () => {
+    if (!conductor) return;
     mic.current?.stop(); mic.current = null;
     setMicOn(false);
     conductor.configure({ ...conductor.s, quiet: false });
   };
 
+  wake.current = () => {
+    if (!conductor) return;
+    void conductor.piano.ctx.resume().catch(() => {});
+    if (mic.current) {
+      mic.current.stop(); mic.current = null;
+      void enableMic();
+    }
+  };
+
+  if (!conductor || !progress) return null;
+
+  const { s, status } = conductor;
+  const playing = status === "playing";
+  const listening = s.stage === "listen";
+  const state = stateOf(s.unit, progress);
+  const stages = stagesFor(song, s.unit);
+  const fromMemory = s.stage === "memory";
+  const opener = warm.current === "whole";
+  const view = { notes: !fromMemory, keys: !fromMemory && !(s.stage === "together" && s.stage === state.stage && (state.mode === "timed" || state.streak > 0)) };
+  const learned = units.filter((u) => isLearned(song, progress, u)).length;
+  const hasInput = midi.length > 0 || micOn;
+
   const start = () => {
     setCard(null);
-    void conductor.play();
+    if (zoom < 2) return void conductor.play();
+    // From the whole piano: a beat to take it in, zoom to where the hands go, then begin.
+    conductor.prime();
+    setOpening(true);
+    timers.current = [
+      setTimeout(() => setZoom(0), 1000),
+      setTimeout(() => { timers.current = []; setOpening(false); void conductor.play(); }, 1000 + ZOOM_MS + 150),
+    ];
+  };
+  /** Leave the opening listens and go straight to the part itself. */
+  const toPart = () => {
+    timers.current.forEach(clearTimeout);
+    setOpening(false);
+    setZoom(0);
+    warm.current = null;
+    conductor.stop();
+    const unit = resume.current;
+    if (isLearned(song, progressRef.current, unit) && !reviewRef.current.includes(unit.id)) {
+      return setCard({ kind: "finished", title: "You learned the whole piece", text: "Play it again any time, or pick a part from All steps." });
+    }
+    load(conductor, unit);
+    redraw();
+    setCard(intro(conductor));
   };
   /** After a result: move to whatever is next and begin it, or show its card first if it is new. */
   const carryOn = () => {
+    if (warm.current === "whole") {
+      const unit = resume.current;
+      // Nothing to preview before a memory check, or when the next step is listening anyway.
+      const st = stateOf(unit, progressRef.current).stage;
+      if (reviewRef.current.includes(unit.id) || isLearned(song, progressRef.current, unit)) return toPart();
+      warm.current = st === "listen" ? null : "part";
+      load(conductor, unit, "listen");
+      return start();
+    }
     const p = progressRef.current;
     const same = conductor.s.unit;
     const unit = isLearned(song, p, same) ? (reviewRef.current.length ? units.find((u) => u.id === reviewRef.current[0])! : nextUnit(song, p)) : same;
@@ -254,6 +349,10 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
     setCard(intro(conductor));
   };
   const jump = (unit: Unit, stage?: Stage) => {
+    timers.current.forEach(clearTimeout);
+    setOpening(false);
+    setZoom(0);
+    warm.current = null;
     load(conductor, unit, stage);
     setMap(false);
     setCard(intro(conductor));
@@ -275,7 +374,18 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
   let hint = "";
   if (conductor.countIn) hint = `Ready… ${conductor.countIn}`;
   else if (conductor.mini) hint = `Just this bit, twice clean${conductor.mini.clean ? " (one done)" : ""}.`;
-  else if (playing) hint = listening ? "Timon is playing. Watch the notes land." : s.mode === "wait" ? (micOn ? "Play the lit note. I'm listening." : "Play the lit note.") : "Keep going.";
+  else if (playing) {
+    const pitches = (conductor.steps[conductor.cursor]?.notes ?? []).map((i) => song.notes[i][0]);
+    // Say which G when a chord has two of them.
+    const twice = new Set(pitches.map((n) => n % 12)).size < pitches.length;
+    const names = pitches.map((n) => noteName(n) + (twice ? Math.floor(n / 12) - 1 : ""));
+    hint = listening ? "Timon is playing. Watch the notes land."
+      : s.mode !== "wait" ? "Keep going."
+      : conductor.octave ? "Right note, wrong place."
+      : conductor.lastWrong !== null ? `That was ${noteName(conductor.lastWrong)}.${fromMemory ? "" : ` Play ${names.join(" + ")}`}`
+      : fromMemory ? "Play the next notes."
+      : names.length > 1 ? `Play ${names.join(" + ")} together` : `Play ${names[0]}`;
+  }
 
   return (
     <div className="lesson" data-playing={playing}>
@@ -292,16 +402,31 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
       </div>
 
       <div className="coach">
-        <p className="where">{partName(s.unit)} · step {stages.indexOf(s.stage) + 1} of {stages.length} · {NAME[s.stage]}</p>
+        <p className="where">{opener ? "The whole theme" : `${partName(s.unit)} · step ${stages.indexOf(s.stage) + 1} of ${stages.length} · ${NAME[s.stage]}`}</p>
         <p className="hint" role="status">{hint}{conductor.last && playing && !listening && s.mode === "timed" ? <span className={`verdict v-${conductor.last}`}> {conductor.last}</span> : null}</p>
       </div>
 
       <div className="stage-area">
-        <Board conductor={conductor} view={view} />
+        <Board conductor={conductor} view={view} zoom={zoom} />
         {fromMemory && playing && <p className="memory-mark" aria-hidden="true">From memory</p>}
-        {card && !playing && (
+        {conductor.wrongs > 0 && <div className="wrong-glow" key={conductor.wrongs} aria-hidden="true" />}
+        {octave && (() => {
+          const n = Math.abs(octave.played - octave.wanted) / 12, way = octave.played > octave.wanted ? "above" : "below";
+          const spot = (p: number) => `${noteName(p)}${Math.floor(p / 12) - 1}`;
+          return (
+            <div className="card-wrap">
+              <section className="card octave" role="alert">
+                <h2>{n === 1 ? "One octave" : `${n} octaves`} {way}</h2>
+                <p><span className="played">You played {spot(octave.played)}</span><span className="meant">Play {spot(octave.wanted)}</span></p>
+                <p>{way === "above" ? "Move your hand down to the gold or blue key." : "Move your hand up to the gold or blue key."}</p>
+                <button className="link" onClick={() => conductor.endOctave()}>Got it</button>
+              </section>
+            </div>
+          );
+        })()}
+        {card && !playing && !opening && !octave && (
           <div className="card-wrap">
-            <section className="card" data-kind={card.kind} key={`${card.title}${s.unit.id}${s.stage}`} aria-live="polite">
+            <section className="card" data-opener={opener || undefined} data-kind={card.kind} key={`${card.title}${s.unit.id}${s.stage}`} aria-live="polite">
               <h2>{card.title}</h2>
               {card.text && <p>{card.text}</p>}
               {card.kind === "good" && !listening && state.streak === 1 && <p className="pips" aria-label="One of two clean runs"><i data-on /><i /></p>}
@@ -312,10 +437,11 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
                 </div>
               )}
               {micNote && <p role="alert" className="warn">{micNote}</p>}
-              {card.kind === "start" && <button className="big" onClick={start}>{listening ? "Play it for me" : "Start"}</button>}
+              {card.kind === "start" && <button className="big" onClick={start}>{listening && !opener ? "Play it for me" : "Start"}</button>}
               {(card.kind === "good" || card.kind === "again") && <button className="big" onClick={carryOn}>{card.kind === "good" ? "Continue" : "Try again"}</button>}
               {card.kind === "finished" && <button className="big" onClick={() => jump(units[units.length - 1], "memory")}>Play the whole piece</button>}
               {card.kind === "start" && !listening && <button className="link" onClick={skip}>Skip this step</button>}
+              {opener && <button className="link" onClick={toPart}>{Object.keys(progress.units).length ? "Skip to where I was" : "Skip the listening"}</button>}
               {(meta.line && listening && card.kind === "start") && <p className="concept">{meta.line}</p>}
             </section>
           </div>
@@ -323,11 +449,16 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
       </div>
 
       <div className="controls">
-        {playing ? <button onClick={() => { conductor.pause(); setCard(intro(conductor)); }}>Stop</button> : <span />}
-        <div className="tempo" role="group" aria-label="Speed">
-          <button onClick={() => tempo(-10)} aria-label="Slower">−</button>
-          <output>{s.tempo}%</output>
-          <button onClick={() => tempo(10)} aria-label="Faster">+</button>
+        {playing && <button onClick={() => { conductor.pause(); if (opener) toPart(); else setCard(intro(conductor)); }}>{opener ? "Skip" : "Stop"}</button>}
+        <div className="stepper" role="group" aria-label="Zoom">
+          <button onClick={() => setZoom(Math.min(2, zoom + 1))} disabled={zoom >= 2} aria-label="Zoom out">−</button>
+          <span>Zoom</span>
+          <button onClick={() => setZoom(Math.max(0, zoom - 1))} disabled={zoom <= 0} aria-label="Zoom in">+</button>
+        </div>
+        <div className="stepper" role="group" aria-label="Speed">
+          <button onClick={() => tempo(-10)} disabled={s.tempo <= 35} aria-label="Slower">−</button>
+          <span>Speed <output>{s.tempo}%</output></span>
+          <button onClick={() => tempo(10)} disabled={s.tempo >= 100} aria-label="Faster">+</button>
         </div>
         {micOn ? (
           <button className="ear" onClick={disableMic} aria-label="Microphone on. Turn it off.">

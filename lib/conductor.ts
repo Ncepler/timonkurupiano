@@ -25,6 +25,8 @@ export type Settings = {
 
 const SOFT = 0.32;
 const LOOKAHEAD = 0.2;
+/** A chord's notes have to come down together, give or take this long. */
+const CHORD_MS = 900;
 
 export class Conductor {
   status: Status = "idle";
@@ -39,7 +41,14 @@ export class Conductor {
   flash = new Map<number, { verdict: Verdict; until: number }>();
   down = new Set<number>();
   last: Verdict | null = null;
-  private got = new Set<number>();
+  /** Counts wrong notes, so the screen can blink each time. */
+  wrongs = 0;
+  lastWrong: number | null = null;
+  /** Right letter, wrong octave: held up on screen until the lesson clears it. */
+  octave: { played: number; wanted: number } | null = null;
+  private slips = 0;
+  /** Notes of the current chord found so far, and when. */
+  private got = new Map<number, number>();
   private right = 0;
   private wrong = 0;
   private mistakes = new Map<number, number>();
@@ -85,11 +94,19 @@ export class Conductor {
     this.emit();
   }
 
+  /** Forget chord notes that were let go too long ago. */
+  private prune(now = performance.now()) {
+    for (const [p, at] of this.got) if (now - at > CHORD_MS && !this.down.has(p)) this.got.delete(p);
+  }
+
   private reset() {
     this.cursor = this.mini?.from ?? 0;
     this.got.clear();
     this.right = this.wrong = 0;
     this.last = null;
+    this.lastWrong = null;
+    this.octave = null;
+    this.slips = 0;
     this.run = !this.listening && !this.waiting ? timedRun(this.song, this.steps) : null;
     this.time = this.waiting ? (this.steps[this.cursor]?.t ?? this.s.unit.start) : this.s.unit.start;
     this.countIn = 0;
@@ -234,7 +251,8 @@ export class Conductor {
 
   /** The notes a listener should be waiting to hear right now. */
   expected(stamp = performance.now()): number[] {
-    if (this.status !== "playing" || this.listening) return [];
+    if (this.status !== "playing" || this.listening || this.octave) return [];
+    this.prune();
     if (this.waiting) return (this.steps[this.cursor]?.notes ?? []).map((i) => this.song.notes[i][0]).filter((p) => !this.got.has(p));
     const at = this.songTimeAt(stamp);
     return (this.run?.expected ?? []).filter((e) => !e.hit && Math.abs(e.t - at) < 0.4 * this.rate).map((e) => e.pitch);
@@ -248,7 +266,7 @@ export class Conductor {
       this.release.get(pitch)?.();
       this.release.set(pitch, this.piano.play(pitch, 0, undefined, velocity));
     }
-    if (this.status !== "playing" || this.listening) return;
+    if (this.status !== "playing" || this.listening || this.octave) return;
     const show = (verdict: Verdict) => { this.flash.set(pitch, { verdict, until: performance.now() + 380 }); this.last = verdict; };
     if (!this.waiting) {
       if (!this.run) return;
@@ -256,6 +274,14 @@ export class Conductor {
       if (at < this.s.unit.start - 0.35 * this.rate) return; // still counting in
       const { verdict } = judge(this.run, pitch, at, this.rate);
       if (verdict === "wrong") {
+        this.miss(pitch);
+        const meant = this.run.expected.find((e) => !e.hit && e.pitch !== pitch && (e.pitch - pitch) % 12 === 0 && Math.abs(e.t - at) < 0.3 * this.rate);
+        if (meant && ++this.slips >= 2) {
+          show(verdict);
+          this.octave = { played: pitch, wanted: meant.pitch };
+          this.stop();
+          return this.emit();
+        }
         const near = this.steps.findIndex((s) => s.t >= at - 0.15);
         this.mistake(near < 0 ? this.steps.length - 1 : near);
       }
@@ -267,6 +293,13 @@ export class Conductor {
     const wanted = step.notes.map((i) => this.song.notes[i][0]);
     if (!wanted.includes(pitch)) {
       this.wrong++;
+      this.miss(pitch);
+      const meant = wanted.find((w) => !this.got.has(w) && (w - pitch) % 12 === 0);
+      if (meant !== undefined) {
+        show("wrong");
+        this.octave = { played: pitch, wanted: meant };
+        return this.emit();
+      }
       if (this.mini) this.mini.dirty = true;
       else {
         this.mistake(this.cursor);
@@ -282,16 +315,40 @@ export class Conductor {
       show("wrong");
       return this.emit();
     }
-    if (this.got.has(pitch)) return;
-    this.got.add(pitch);
+    this.prune(stamp);
+    const again = this.got.has(pitch);
+    this.got.set(pitch, stamp);
+    if (again) return;
     this.right++;
     show("perfect");
     if (wanted.every((p) => this.got.has(p))) this.stepDone(step);
     this.emit();
   }
 
+  private miss(pitch: number) {
+    this.wrongs++;
+    this.lastWrong = pitch;
+  }
+
+  /** Sound a note as an example, whatever the settings say. */
+  demo(pitch: number) {
+    this.onEcho?.();
+    this.piano.play(pitch, 0, 1.1, 90);
+  }
+
+  /** Carry on after showing the right octave. A timed run starts again. */
+  endOctave() {
+    if (!this.octave) return;
+    this.octave = null;
+    this.got.clear();
+    this.lastWrong = null;
+    if (this.status !== "playing") void this.play();
+    else this.emit();
+  }
+
   private stepDone(step: Step) {
     this.got.clear();
+    this.lastWrong = null;
     const end = this.mini ? this.mini.to + 1 : this.steps.length;
     this.accompany(step.t, this.steps[this.cursor + 1]?.t ?? this.s.unit.end);
     this.cursor++;
@@ -315,6 +372,15 @@ export class Conductor {
     this.down.delete(pitch);
     this.release.get(pitch)?.();
     this.release.delete(pitch);
+  }
+
+  /** Call inside a tap, so a phone will let the sound start a moment later. */
+  prime() {
+    void this.piano.ctx.resume();
+    const a = this.audio;
+    if (!a) return;
+    a.muted = true;
+    void a.play().then(() => { if (this.status !== "playing") a.pause(); a.muted = false; }).catch(() => { a.muted = false; });
   }
 
   /** No keyboard to grade: the player says the run went well. */

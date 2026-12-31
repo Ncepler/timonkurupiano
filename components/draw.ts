@@ -24,6 +24,18 @@ export function keyRange(pitches: number[], minWhite = 14): [number, number] {
   return [Math.max(21, lo), Math.min(108, hi)];
 }
 
+export const FULL: [number, number] = [21, 108];
+/** How many white keys lie below a pitch. */
+export const whiteIndex = (p: number) => { let n = 0; for (let q = FULL[0]; q < p; q++) if (!isBlack(q)) n++; return n; };
+
+/** The keys seen through a window from white key `from` to `to`, which may be fractions. */
+export function viewKeys(from: number, to: number, width: number): Key[] {
+  const ww = width / (to - from);
+  return layoutKeys(FULL[0], FULL[1], whiteIndex(FULL[1] + 1) * ww)
+    .map((k) => ({ ...k, x: k.x - from * ww }))
+    .filter((k) => k.x + k.w > 0 && k.x < width);
+}
+
 export function layoutKeys(lo: number, hi: number, width: number): Key[] {
   const whites: number[] = [];
   for (let p = lo; p <= hi; p++) if (!isBlack(p)) whites.push(p);
@@ -37,10 +49,14 @@ export function layoutKeys(lo: number, hi: number, width: number): Key[] {
   return keys;
 }
 
-export const keyboardHeight = (h: number) => Math.round(Math.min(230, Math.max(96, h * 0.38)));
+/** Taller on tall screens, but never so tall that narrow keys look like slats. */
+export const keyboardHeight = (h: number, keys: Key[] = []) => {
+  const white = keys.find((k) => !k.black)?.w ?? Infinity;
+  return Math.round(Math.max(56, Math.min(230, Math.max(96, h * 0.38), white * 6.8)));
+};
 
 export function keyAt(keys: Key[], x: number, y: number, h: number): number | null {
-  const kh = keyboardHeight(h), top = h - kh;
+  const kh = keyboardHeight(h, keys), top = h - kh;
   if (y < top) return null;
   if (y < top + kh * 0.62) {
     const b = keys.find((k) => k.black && x >= k.x && x <= k.x + k.w);
@@ -51,9 +67,9 @@ export function keyAt(keys: Key[], x: number, y: number, h: number): number | nu
 
 export type View = { notes: boolean; keys: boolean };
 
-/** Right hand: solid amber, round. Left hand: blue, striped, square. Both lettered. */
+/** Right hand: solid amber, round. Left hand: outlined blue, square. Each says its note. */
 export function draw(ctx: CanvasRenderingContext2D, w: number, h: number, keys: Key[], c: Conductor, view: View) {
-  const kh = keyboardHeight(h), line = h - kh;
+  const kh = keyboardHeight(h, keys), line = h - kh;
   const song = c.song, u = c.s.unit;
   const span = 2.6; // song seconds visible above the keys
   const px = line / span;
@@ -78,8 +94,10 @@ export function draw(ctx: CanvasRenderingContext2D, w: number, h: number, keys: 
     if (start < u.start || start >= u.end) return;
     const sounding = !c.waiting && start <= c.time && start + dur > c.time && c.status === "playing";
     if (sounding && (mine || c.listening)) lit.set(pitch, hand);
-    const y2 = line - (start - c.time) * px;
-    const y1 = y2 - Math.max(10, dur * px - 2);
+    // Notes of the chord being asked for sit together on the line.
+    const at = target?.notes.includes(i) ? target.t : start;
+    const y2 = line - (at - c.time) * px;
+    const y1 = y2 - Math.max(18, dur * px - 2);
     const k = byPitch.get(pitch);
     if (!k || y1 > line || y2 < 0 || !view.notes) return;
     ctx.save();
@@ -102,22 +120,26 @@ export function draw(ctx: CanvasRenderingContext2D, w: number, h: number, keys: 
     ctx.shadowBlur = 0;
     if (hand === "L") { ctx.strokeStyle = "#a9dbee"; ctx.lineWidth = 2; ctx.stroke(); }
     if (wanted) { ctx.strokeStyle = "#fff6e4"; ctx.lineWidth = 2.5; ctx.stroke(); }
-    if (bw >= 12 && bh >= 16) {
+    if (bw >= 11) {
       ctx.fillStyle = hand === "R" ? "#3a2408" : "#e6f6fd";
-      ctx.font = "700 10px system-ui, sans-serif";
+      ctx.font = `700 ${bw >= 18 ? 12 : 9}px system-ui, sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "alphabetic";
-      ctx.fillText(hand, x + bw / 2, y2 - 5);
+      ctx.fillText(noteName(pitch), x + bw / 2, y2 - 5);
     }
     ctx.restore();
   });
 
   for (const i of target?.notes ?? []) lit.set(song.notes[i][0], c.handOf(i));
-  keyboard(ctx, w, line, kh, keys, c, view.keys ? lit : new Map());
+  // Wrong octave: only the key played and the key meant, whatever help is showing.
+  if (c.octave) {
+    const hand = target?.notes.find((i) => song.notes[i][0] === c.octave!.wanted);
+    keyboard(ctx, w, line, kh, keys, c, new Map([[c.octave.wanted, hand === undefined ? "R" : c.handOf(hand)], [c.octave.played, "X"]]));
+  } else keyboard(ctx, w, line, kh, keys, c, view.keys ? lit : new Map());
 }
 
 /* A piano seen from the bench: felt strip, ivory with a front lip, ebony with a shine. */
-function keyboard(ctx: CanvasRenderingContext2D, w: number, line: number, kh: number, keys: Key[], c: Conductor, lit: Map<number, "L" | "R">) {
+function keyboard(ctx: CanvasRenderingContext2D, w: number, line: number, kh: number, keys: Key[], c: Conductor, lit: Map<number, "L" | "R" | "X">) {
   ctx.fillStyle = "#0b0706";
   ctx.fillRect(0, line, w, kh);
   const top = line + 7, full = kh - 7;
@@ -135,7 +157,7 @@ function keyboard(ctx: CanvasRenderingContext2D, w: number, line: number, kh: nu
       const down = c.down.has(k.pitch) || !!flash;
       const y = top + (down ? 2 : 0);
       const tint = flash ? (flash.verdict === "wrong" ? "#e0705a" : flash.verdict === "early" || flash.verdict === "late" ? "#e2c77e" : "#a5d68e")
-        : hand ? (hand === "R" ? "#f4b861" : "#7fbdd6") : null;
+        : hand ? (hand === "X" ? "#e0705a" : hand === "R" ? "#f4b861" : "#7fbdd6") : null;
       if (black) {
         ctx.fillStyle = "rgba(0,0,0,.45)";
         ctx.fillRect(k.x + 2, top, k.w, height + (down ? 1 : 5));
@@ -160,12 +182,12 @@ function keyboard(ctx: CanvasRenderingContext2D, w: number, line: number, kh: nu
       }
       ctx.textAlign = "center";
       ctx.textBaseline = "alphabetic";
-      if (hand) {
+      if (hand && k.w >= 11) {
         ctx.fillStyle = "#1a120c";
         ctx.font = "700 12px system-ui, sans-serif";
-        ctx.fillText(hand, k.x + k.w / 2, y + height - (black ? 14 : 24));
+        ctx.fillText(noteName(k.pitch), k.x + k.w / 2, y + height - (black ? 14 : 24));
       }
-      if (!black && k.pitch % 12 === 0) {
+      if (!black && k.pitch % 12 === 0 && k.w >= 11) {
         ctx.fillStyle = "#7a6650";
         ctx.font = "600 10px system-ui, sans-serif";
         ctx.fillText(`C${k.pitch / 12 - 1}`, k.x + k.w / 2, y + height - 10);

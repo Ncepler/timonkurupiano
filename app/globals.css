@@ -140,8 +140,8 @@ button { user-select: none; -webkit-user-select: none; -webkit-touch-callout: no
 .board { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .memory-mark { position: absolute; inset: 24% 0 auto; text-align: center; font-family: var(--serif); font-style: italic; font-size: 1.6rem; color: var(--dim); pointer-events: none; }
 
-.card-wrap { position: absolute; inset: 0; display: flex; padding: .75rem; overflow-y: auto; background: rgb(18 13 10 / .72); }
-.card { margin: auto; display: flex; flex-direction: column; align-items: center; gap: .75rem; width: min(26rem, 100%); padding: 1.5rem 1.25rem; text-align: center; background: var(--raise); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 24px 60px rgb(0 0 0 / .5);
+.card-wrap { position: absolute; inset: 0; display: flex; justify-content: center; align-items: flex-start; padding: .5rem .75rem; overflow-y: auto; pointer-events: none; }
+.card { pointer-events: auto; display: flex; flex-direction: column; align-items: center; gap: .75rem; width: min(26rem, 100%); padding: 1.1rem 1.25rem; text-align: center; background: var(--raise); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 24px 60px rgb(0 0 0 / .5);
   transition: opacity 260ms var(--ease-out), transform 260ms var(--ease-out); @starting-style { opacity: 0; transform: translateY(10px) scale(.97); } }
 .card h2 { font-size: 2.1rem; }
 .card[data-kind="good"] h2 { color: var(--flame); font-style: italic; }
@@ -152,13 +152,21 @@ button { user-select: none; -webkit-user-select: none; -webkit-touch-callout: no
 .card .hear p, .card .concept { font-size: .75rem; }
 .card .warn { color: #f0a48f; font-size: .8rem; }
 .lesson button.link { border: 0; min-height: 36px; color: var(--dim); text-decoration: underline; }
+.wrong-glow { position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 42px 6px rgb(224 90 70 / .55); opacity: 0; animation: wrong 600ms var(--ease-out); }
+@keyframes wrong { from { opacity: 1; } to { opacity: 0; } }
+.card.octave { border-color: #e0705a; }
+.card .octave span, .card.octave span { display: inline-block; margin: 0 .3rem; padding: .2rem .7rem; border-radius: 999px; border: 1px solid; }
+.card.octave .played { color: #f0a48f; }
+.card.octave .meant { color: var(--flame); }
 .pips { display: flex; gap: .5rem; }
 .pips i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--flame); }
 .pips i[data-on] { background: var(--flame); }
 
-.controls { display: flex; justify-content: center; align-items: center; gap: .5rem; padding: .5rem .75rem; min-height: 60px; }
-.tempo { display: flex; align-items: center; }
-.tempo output { min-width: 3.4rem; text-align: center; font-variant-numeric: tabular-nums; }
+.controls { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .5rem; padding: .5rem .75rem; min-height: 60px; }
+.stepper { display: flex; align-items: center; }
+.stepper span { padding: 0 .4rem; color: var(--dim); font-size: .8rem; white-space: nowrap; }
+.stepper output { display: inline-block; min-width: 2.6rem; color: var(--ink); font-variant-numeric: tabular-nums; }
+.lesson button:disabled { opacity: .35; }
 .ear { display: inline-flex; align-items: center; gap: .5rem; }
 .vu { width: 2.5rem; height: 6px; border-radius: 3px; overflow: hidden; background: var(--line); }
 .vu i { display: block; height: 100%; background: #9fce8a; transform-origin: left; }
@@ -174,6 +182,20 @@ button { user-select: none; -webkit-user-select: none; -webkit-touch-callout: no
 .sheet-steps { display: flex; flex-wrap: wrap; gap: .375rem; }
 .lesson .sheet-steps button[data-done="true"] { border-color: var(--flame); }
 
+/* A narrow phone: keep the card short so the keys and notes stay in view. */
+@media (max-width: 32rem) {
+  .card { gap: .4rem; padding: .7rem .9rem; }
+  .card h2 { font-size: 1.5rem; }
+  .card p { font-size: .8rem; }
+  .card .hear p { display: none; }
+  .card[data-opener] > p:not(.concept) { display: none; }
+  .card .concept { font-size: .65rem; line-height: 1.35; }
+  .lesson .card .big { min-height: 44px; }
+  .lesson-name h1 { font-size: 1rem; }
+  .controls { gap: .25rem; padding-inline: .25rem; }
+  .stepper span { padding: 0 .15rem; }
+}
+
 /* A phone on its side: everything that is not the keyboard gets out of the way. */
 @media (orientation: landscape) and (max-height: 32rem) {
   .lesson { font-size: .8125rem; }
@@ -184,11 +206,12 @@ button { user-select: none; -webkit-user-select: none; -webkit-touch-callout: no
   .coach { flex-direction: row; justify-content: center; gap: .75rem; min-height: 1.6rem; padding-block: .1rem; }
   .hint { font-size: 1rem; }
   .controls { min-height: 0; padding-block: .2rem; }
-  .card { gap: .4rem; padding: .75rem 1rem; }
-  .card h2 { font-size: 1.5rem; }
-  .card p { font-size: .8rem; }
-  .card .hear p, .card .concept { display: none; }
-  .lesson .card .big { min-height: 40px; }
+  .card { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: .1rem .6rem; width: min(34rem, 100%); padding: .4rem .75rem; }
+  .card h2 { width: 100%; font-size: 1.25rem; }
+  .card p, .card .hear p, .card .concept { display: none; }
+  .card.octave p, .card .warn { display: block; }
+  .card .hear { width: auto; }
+  .lesson .card .big { width: auto; min-height: 36px; font-size: .875rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

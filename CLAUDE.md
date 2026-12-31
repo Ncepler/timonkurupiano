@@ -4,7 +4,7 @@ A private website so composer Timon Kuru can see his work presented and how fans
 
 ## Two pages
 - `/` is a portfolio for Timon's work: a big hero with his name, then his pieces, each with his video and a "Learn this piece" button.
-- `/learn/[song]` holds everything about learning, with a simple way back to `/`. It is one guided path: a card says what to do next and praises a good run. Nobody has to pick a mode; "All steps" lets them jump.
+- `/learn/[song]` holds everything about learning, with a simple way back to `/`. It is one guided path: each visit opens on the full piano, plays the whole theme, then the part about to be learned; a card says what to do next and praises a good run. Nobody has to pick a mode; "All steps" lets them jump.
 - Input: MIDI, the microphone (`lib/detect.ts`, checks for the expected notes), or the on-screen keys.
 - The footer credit is "Site by Vilas Studio".
 - A piece is a folder in `public/songs/<slug>/` (`meta.json`, `song.json`, `audio.m4a`, `video.mp4`, `poster.jpg`). Adding one is data only.

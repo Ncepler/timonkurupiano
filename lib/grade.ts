@@ -10,7 +10,8 @@ export function stepsFor(song: Song, start: number, end: number, hand: HandPick)
     return s >= start && s < end && (hand === "both" || song.hands[i] === hand);
   });
   const sub = idx.map((i) => song.notes[i]);
-  return groupNotes(sub).map((g) => ({ t: sub[g[0]][1], notes: g.map((j) => idx[j]) }));
+  // Notes rolled within a tenth of a second or so are one chord to a learner.
+  return groupNotes(sub, 0.12).map((g) => ({ t: sub[g[0]][1], notes: g.map((j) => idx[j]) }));
 }
 
 export const PERFECT_MS = 60;

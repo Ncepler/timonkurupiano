@@ -42,6 +42,12 @@ function peak(mag: Float32Array, rate: number, f: number) {
   return best;
 }
 
+/* A piano key also rings an octave, a twelfth and two octaves above itself. When
+   the lower note is loud, the upper one only counts if it is louder than its
+   overtone would be. Ratios measured on the app's piano samples. */
+const OVERTONES = [12, 19, 24];
+const needed = (gap: number, root: number) => (gap > 12 ? 0.35 : root <= 67 ? 1 : root <= 74 ? 0.5 : 0.25);
+
 export type Heard = { pitch: number; wrong: boolean };
 
 export class Ear {
@@ -49,8 +55,14 @@ export class Ear {
   private levels: number[] = [];
   private onset = -1e9;
   private before = new Map<number, number>();
+  private before2 = new Map<number, number>();
   private answered = true;
+  /** What was being asked for when the last strike landed, once it has counted for something. */
+  private asked = new Set<number>();
+  private spent = false;
   private last: Float32Array | null = null;
+  /** Strikes on which a note looked like a mere overtone, so nobody gets stuck. */
+  private doubted = new Map<number, number[]>();
   constructor(private rate: number) {}
 
   /** One look at the last WINDOW samples. `now` in ms; `expected` are MIDI pitches. */
@@ -59,17 +71,26 @@ export class Ear {
     for (let i = WINDOW - 1024; i < WINDOW; i++) sum += samples[i] * samples[i];
     const level = Math.sqrt(sum / 1024);
     const quiet = this.levels.length ? Math.min(...this.levels) : 0;
-    const struck = level > 0.008 && level > quiet * 1.8 + 0.004 && now - this.onset > 260;
+    const mag = spectrum(samples);
+    // A gentle note barely changes the loudness under louder ones, but its own pitch still leaps.
+    const leapt = this.last !== null && expected.some((p) => {
+      const a = peak(mag, this.rate, hz(p));
+      return a > 0.004 && a > peak(this.last!, this.rate, hz(p)) * 1.8 + 0.003;
+    });
+    const struck = level > 0.008 && (level > quiet * 1.8 + 0.004 || leapt) && now - this.onset > 260;
     this.levels.push(level);
     if (this.levels.length > 5) this.levels.shift();
-
-    const mag = spectrum(samples);
     if (struck) {
       this.onset = now;
       this.answered = false;
+      this.spent = false;
+      this.asked = new Set(expected);
       // What was already ringing, so a new strike can be told from an old one.
-      this.before.clear();
-      for (let p = 36; p <= 100; p++) this.before.set(p, peak(this.last ?? new Float32Array(mag.length), this.rate, hz(p)));
+      const was = this.last ?? new Float32Array(mag.length);
+      for (let p = 36; p <= 100; p++) {
+        this.before.set(p, peak(was, this.rate, hz(p)));
+        this.before2.set(p, peak(was, this.rate, hz(p) * 2));
+      }
     }
     this.last = mag;
     if (level < 0.004) { this.held.clear(); return []; }
@@ -86,6 +107,16 @@ export class Ear {
     };
     const risen = (p: number) => peak(mag, this.rate, hz(p)) > (this.before.get(p) ?? 0) * 1.35 + floor * 4;
 
+    const overtone = (p: number) => {
+      const a = peak(mag, this.rate, hz(p));
+      return OVERTONES.some((gap) => {
+        const r = peak(mag, this.rate, hz(p - gap));
+        // Low notes can ring louder an octave up than where they are struck; their third overtone gives them away.
+        const low = gap === 12 && p - gap < 60 && r > floor * 10 && peak(mag, this.rate, hz(p - gap) * 3) > a * 0.4;
+        return low || (r > Math.max(top * 0.25, floor * 10) && a < r * needed(gap, p - gap));
+      });
+    };
+
     const out: Heard[] = [];
     for (const p of new Set(expected)) {
       const h = this.held.get(p);
@@ -95,8 +126,19 @@ export class Ear {
       if (h && now - h.at < 150) continue;
       // A note left ringing from before does not count; it has to be struck.
       if (now - this.onset > 400) continue;
+      // One strike answers one step. Once it has counted, only the rest of that chord may follow from it.
+      if (this.spent && !this.asked.has(p)) continue;
+      // And it has to be new sound, not an earlier note or its overtones still ringing.
+      if (!risen(p) && !(peak(mag, this.rate, hz(p) * 2) > (this.before2.get(p) ?? 0) * 1.35 + floor * 4)) continue;
+      if (overtone(p)) {
+        // Judge once the hammer noise has passed; after three separate strikes, believe it.
+        const strikes = this.doubted.get(p) ?? [];
+        if (now - this.onset > 250 && strikes[strikes.length - 1] !== this.onset) this.doubted.set(p, [...strikes, this.onset]);
+        if ((this.doubted.get(p)?.length ?? 0) < 3) continue;
+      }
+      this.doubted.delete(p);
       this.held.set(p, { gone: 0, at: now });
-      this.answered = true;
+      this.answered = this.spent = true;
       out.push({ pitch: p, wrong: false });
     }
     for (const [p, h] of this.held) {
@@ -119,8 +161,10 @@ export class Ear {
         down = root !== undefined;
         if (down) best = root!;
       }
-      // Octaves and fifths of a wanted note are usually its own overtones.
-      if (best && score > floor * 30 && !expected.some((e) => [0, 7].includes(Math.abs(best - e) % 12))) {
+      // The wrong octave: the wanted note is either missing, or only there as an overtone.
+      const octave = expected.some((e) => e !== best && (best - e) % 12 === 0 && (best < e ? !sounding(e) || overtone(e) : !sounding(e)));
+      // Otherwise octaves and fifths of a wanted note are usually its own overtones.
+      if (best && score > floor * 30 && (octave || !expected.some((e) => [0, 7].includes(Math.abs(best - e) % 12)))) {
         this.answered = true;
         out.push({ pitch: best, wrong: true });
       }

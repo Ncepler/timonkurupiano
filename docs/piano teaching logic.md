@@ -46,6 +46,8 @@ They hear notes. They don't judge posture, fingering, tone or phrasing. Micropho
 | After chunks 1 and 2 | play 1+2 before chunk 3 |
 | Coming back | first run has no hints; a failed chunk reopens |
 
+**Each visit opens** with the whole piece, then the part about to be played. Notes show their letter names; hands are told apart by colour and shape.
+
 **Input:** MIDI keyboard gets graded (not supported in Safari or on iPhone). No keyboard: watch, play along, press "I got it". Microphone: later.
 
 **Where this differs from Synthesia:** it's the composer's own page with his recording, it teaches in chunks, it fades the help, and there's nothing to install.
