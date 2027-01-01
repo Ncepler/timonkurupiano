@@ -296,6 +296,8 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
   }, [cheer]);
   const wrongs = conductor?.wrongs ?? 0, hits = conductor?.hits ?? 0, looping = !!conductor?.mini;
   useEffect(() => { if (wrongs) react("oops", "Not that one"); }, [wrongs, react]);
+  // A right note takes back "Not that one".
+  useEffect(() => { if (hits) setCheer((now) => (now?.mood === "oops" ? null : now)); }, [hits]);
   useEffect(() => { if (hits && hits % 6 === 0) react("cheer", ["Nice!", "Lovely!", "Keep going!"][(hits / 6) % 3]); }, [hits, react]);
   useEffect(() => { if (looping) react("point", "Let's go over that bit"); }, [looping, react]);
 
@@ -318,7 +320,9 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
     const t = [
       setTimeout(() => conductor.demo(octave.played), 600),
       setTimeout(() => conductor.demo(octave.wanted), 1900),
-      setTimeout(() => conductor.endOctave(), 4200),
+      // While it waits for notes this changes nothing on screen. In time, it would
+      // start the part over, so that is left to the player.
+      ...(conductor.waiting ? [setTimeout(() => conductor.endOctave(), 4200)] : []),
     ];
     return () => t.forEach(clearTimeout);
   }, [conductor, octave]);
@@ -490,6 +494,7 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
     if (status === "paused") return conductor.resume();
     if (card && !opening && (card.kind === "start" || card.kind === "welcome")) return start();
     if (card && (card.kind === "good" || card.kind === "again")) return carryOn();
+    if (!opening && !conductor.octave) void conductor.play();
   };
   toggle.current = playPause;
 
@@ -513,7 +518,8 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
   };
   leaveFinder.current = () => {
     conductor.stopFinding();
-    if (findWas.current) conductor.resume();
+    // A run in time would start over, so it stays paused until asked.
+    if (findWas.current && (conductor.waiting || conductor.listening)) conductor.resume();
   };
 
   const chooseInput = (input: Input) => {
@@ -551,11 +557,14 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
   const tempo = (d: number) => {
     const t = Math.min(100, Math.max(35, s.tempo + d));
     conductor.configure({ ...s, tempo: t });
+    // In time, a new speed means starting over. Show that, never an empty screen.
+    if (conductor.status === "idle" && !listening && (!card || card.kind === "start")) setCard({ ...intro(conductor), text: `Speed is now ${t}%. Start when you're ready.` });
     if (!listening) commit({ ...progressRef.current, units: { ...progressRef.current.units, [s.unit.id]: { ...state, tempo: t } } });
   };
 
   const find = conductor.finding;
   const paused = status === "paused" && !find;
+  const inTime = !listening && !conductor.waiting;
   const chord = find ? (conductor.steps[Math.min(conductor.cursor, conductor.steps.length - 1)]?.notes ?? []).map((i) => song.notes[i][0]).sort((a, b) => a - b) : [];
   const calm: { mood: Mood; say?: string } = find ? { mood: "point" }
     : paused ? { mood: "sleep" }
@@ -642,7 +651,9 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
                 <h2>{n === 1 ? "One octave" : `${n} octaves`} {way}</h2>
                 <p><span className="played">You played {spot(octave.played)}</span><span className="meant">Play {spot(octave.wanted)}</span></p>
                 <p>{way === "above" ? "Move your hand down to the gold or blue key." : "Move your hand up to the gold or blue key."}</p>
-                <button className="link" onClick={() => conductor.endOctave()}>Got it</button>
+                {conductor.waiting
+                  ? <button className="link" onClick={() => conductor.endOctave()}>Got it</button>
+                  : <button className="big" onClick={() => conductor.endOctave()}>Start again from the top</button>}
               </section>
             </div>
           );
@@ -667,9 +678,9 @@ function Practice({ meta, song, onReady }: { meta: SongMeta; song: Song; onReady
           <div className="card-wrap">
             <section className="card">
               <h2>Paused</h2>
-              <p>Your place is kept.</p>
-              <button className="big" onClick={() => conductor.resume()}>Resume</button>
-              <button className="link" onClick={() => void conductor.play()}>Start this part over</button>
+              <p>{inTime ? "In time with the music, so this part starts again from the top after a count-in." : "Your place is kept."}</p>
+              <button className="big" onClick={() => conductor.resume()}>{inTime ? "Start from the top" : "Resume"}</button>
+              {!inTime && <button className="link" onClick={() => void conductor.play()}>Start this part over</button>}
               {back.current && <button className="link" onClick={() => doneHearing.current()}>Stop listening</button>}
               {opener && <button className="link" onClick={toPart}>Skip the listening</button>}
             </section>
