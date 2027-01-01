@@ -185,7 +185,8 @@ button { user-select: none; -webkit-user-select: none; -webkit-touch-callout: no
 .sheet { position: fixed; inset: 0; z-index: 40; overflow-y: auto; padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) 2rem max(1rem, env(safe-area-inset-left)); background: var(--bg); }
 .sheet > * { max-width: 40rem; margin-inline: auto; }
 .sheet-pct { margin-top: 1rem; color: var(--dim); }
-.sheet-head { display: flex; justify-content: space-between; align-items: center; }
+/* Room for the settings button, which floats over this corner. */
+.sheet-head { padding-right: 3.75rem; display: flex; justify-content: space-between; align-items: center; }
 .sheet h2 { font-size: 2rem; }
 .sheet li { padding: .75rem 0; border-top: 1px solid var(--line); }
 .sheet li[data-now="true"] .sheet-name { color: var(--flame); }
